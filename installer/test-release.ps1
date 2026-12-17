@@ -68,10 +68,18 @@ try {
  New-ItemProperty -LiteralPath $key -Name 'DisplayVersion' -Value '0.4.0' -Force | Out-Null
  New-ItemProperty -LiteralPath $key -Name 'InstallLocation' -Value $install -Force | Out-Null
  New-ItemProperty -LiteralPath $key -Name 'SystemComponent' -Value 1 -PropertyType DWord -Force | Out-Null
+ $desk=Join-Path $install 'Test-Shortcuts\Desktop\巡航服务器巡检.lnk'
+ New-Item -ItemType Directory -Path (Split-Path -Parent $desk) -Force | Out-Null
+ $wsh=New-Object -ComObject WScript.Shell
+ $fixture=Join-Path $lab 'desktop-fixture.lnk'
+ $link=$wsh.CreateShortcut($fixture); $link.TargetPath=Join-Path $legacy 'ServerInspection.exe';$link.Save(); Copy-Item -LiteralPath $fixture -Destination $desk
  Install-QA
+ Copy-Item -LiteralPath $desk -Destination $fixture -Force
+ Check ($wsh.CreateShortcut($fixture).TargetPath -eq $native) 'Existing legacy desktop shortcut was not updated'
  Check ((Get-ItemProperty -LiteralPath $key).PreviousLegacy -eq '0.4.0') 'Legacy migration was not recorded'
  Check (($sha -eq (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) -and ($before -eq (Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash)) 'Upgrade altered preserved data'
  Uninstall-QA $true
+ Check (!(Test-Path -LiteralPath $desk)) 'Migrated desktop shortcut survived uninstall'
  Check (!(Test-Path -LiteralPath $legacy)) 'Owned legacy executable files were not cleaned on uninstall'
  Check (($sha -eq (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) -and ($before -eq (Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash)) 'Migrated uninstall altered preserved data'
  $snap=Join-Path $nativeLab 'native-smoke.empty.png'
@@ -84,8 +92,14 @@ try {
  New-ItemProperty -LiteralPath $key -Name 'DisplayVersion' -Value '0.4.0' -Force | Out-Null
  New-ItemProperty -LiteralPath $key -Name 'InstallLocation' -Value $install -Force | Out-Null
  New-ItemProperty -LiteralPath $key -Name 'SystemComponent' -Value 1 -PropertyType DWord -Force | Out-Null
+ New-Item -ItemType Directory -Path (Split-Path -Parent $desk) -Force | Out-Null
+ $different=Join-Path $env:WINDIR 'notepad.exe'
+ $link=$wsh.CreateShortcut($fixture); $link.TargetPath=$different;$link.Save(); Copy-Item -LiteralPath $fixture -Destination $desk
  Install-QA
+ Copy-Item -LiteralPath $desk -Destination $fixture -Force
+ Check ($wsh.CreateShortcut($fixture).TargetPath -eq $different) 'Installer overwrote an unrelated desktop shortcut'
  Uninstall-QA $true
+ Check (Test-Path -LiteralPath $desk) 'Uninstaller removed an unrelated desktop shortcut'
  Check (Test-Path -LiteralPath $unrecognized) 'Uninstaller removed unrecognized old files'
  Write-Output 'PASS: damaged legacy receipt does not block new uninstall or delete unrecognized files'
 

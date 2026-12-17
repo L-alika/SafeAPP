@@ -84,6 +84,7 @@ Function .onInit
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File /oname=InstallGuard.exe "..\dist\native-install-guard.exe"
+  Call RememberDesktopChoice
 FunctionEnd
 
 Function ValidateDirectory
@@ -207,6 +208,29 @@ Section /o "桌面快捷方式" SecDesktop
   CreateShortCut "$DeskLink" "$INSTDIR\${APPBIN}\ServerInspection.exe"
   WriteRegStr HKCU "${REGKEY}" "DesktopShortcut" "$DeskLink"
 SectionEnd
+
+Function RememberDesktopChoice
+  ${If} $PrevVersion != "0.4.0"
+  ${AndIf} $PrevVersion != "${RELEASE}"
+    Return
+  ${EndIf}
+  ${If} $PrevRoot == ""
+    Return
+  ${EndIf}
+!ifdef QA
+  StrCpy $DeskLink "$PrevRoot\Test-Shortcuts\Desktop\巡航服务器巡检.lnk"
+!else
+  StrCpy $DeskLink "$DESKTOP\巡航服务器巡检.lnk"
+!endif
+  IfFileExists "$DeskLink" 0 end
+  nsExec::ExecToStack /TIMEOUT=5000 '"$PLUGINSDIR\InstallGuard.exe" desktop-link "$PrevRoot" "$DeskLink"'
+  Pop $GuardCode
+  Pop $GuardMessage
+  ${If} $GuardCode == 0
+    !insertmacro SelectSection ${SecDesktop}
+  ${EndIf}
+end:
+FunctionEnd
 
 Function un.onInit
   SetRegView 64

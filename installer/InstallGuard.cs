@@ -2,9 +2,26 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
 using System.Security.Cryptography;
 using System.Threading;
 static class InstallGuard {
+ [ComImport,Guid("00021401-0000-0000-C000-000000000046")]
+ class ShellLink {}
+ [ComImport,Guid("000214F9-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface IShellLinkW {
+  [PreserveSig] int GetPath([MarshalAs(UnmanagedType.LPWStr)] StringBuilder buffer,int size,IntPtr data,uint flags);
+ }
+ static string ShortcutTarget(string path){
+  var link=new ShellLink();
+  try{
+   ((IPersistFile)link).Load(path,0);
+   var target=new StringBuilder(32768);
+   return ((IShellLinkW)link).GetPath(target,target.Capacity,IntPtr.Zero,4)==0?target.ToString():"";
+  }finally{Marshal.FinalReleaseComObject(link);}
+ }
  const string Current="0.5.0";
  const string Sha="48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e";
  static string Hash(string path){using(var s=File.OpenRead(path))using(var a=SHA256.Create())return BitConverter.ToString(a.ComputeHash(s)).Replace("-","").ToLowerInvariant();}
@@ -33,6 +50,12 @@ static class InstallGuard {
  static int Main(string[] args){
   try{
    if(args.Length<2||args.Length>3)return 2;
+   if(args[0]=="desktop-link"){
+    if(args.Length!=3||!File.Exists(args[2])||(File.GetAttributes(args[2])&FileAttributes.ReparsePoint)!=0)return 1;
+    var rootPath=SetupIntegration.ValidateRoot(args[1]);
+    var target=ShortcutTarget(args[2]);
+    return new[]{"0.4.0",Current}.Any(version=>String.Equals(target,Path.Combine(rootPath,"app-"+version,"ServerInspection.exe"),StringComparison.OrdinalIgnoreCase))?0:1;
+   }
    var root=SetupIntegration.ValidateRoot(args[1]);AssertLayout(root);CloseCheck();
    switch(args[0]){
     case "preflight":
