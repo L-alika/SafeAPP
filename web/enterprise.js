@@ -56,7 +56,7 @@ async function loadReports(){
 }
 async function loadReport(){
  try{
-  const p=await get('/api/report?date='+encodeURIComponent($('reportDate').value)),short=p.rows.filter(r=>['unknown','partial','untested'].includes(r.status)).length;
+  const p=await get('/api/report?date='+encodeURIComponent($('reportDate').value)),short=p.rows.filter(r=>r.unavailable>0||['unknown','partial','untested'].includes(r.status)).length;
   $('printDate').textContent=(model?.demo?'演示数据 · ':'')+p.date+' 巡检日报';
   $('reportCsv').href='/api/report.csv?date='+encodeURIComponent(p.date);
   $('reportHint').textContent=p.date+' · '+p.rows.length+' 个目标 · '+short+' 个存在采集缺口（未知／未检全／未巡检）';

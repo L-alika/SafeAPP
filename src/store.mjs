@@ -63,7 +63,16 @@ export function createStore(path){
   isOpen:id=>incident.get(id),
   acknowledge:(id,note)=>db.prepare('INSERT INTO incident_ack(event,ts,note) VALUES(?,?,?) ON CONFLICT(event) DO UPDATE SET ts=excluded.ts,note=excluded.note').run(id,Date.now(),note),
   countSamples:(id,from,to)=>db.prepare('SELECT status,count(*) AS count FROM samples WHERE target=? AND ts>=? AND ts<? GROUP BY status').all(id,from,to),
-  incompleteSamples:(id,from,to)=>db.prepare("SELECT count(*) AS count FROM samples WHERE target=? AND ts>=? AND ts<? AND (json_extract(payload,'$.metrics')='{}' OR EXISTS(SELECT 1 FROM json_each(samples.payload,'$.metrics.disks') WHERE json_extract(value,'$.unavailable')=1))").get(id,from,to).count,
+  dailyCoverage:(id,from,to)=>db.prepare(`
+   SELECT count(*) AS checks,
+    count(*) FILTER (WHERE json_extract(payload,'$.metrics')='{}') AS missing,
+    count(*) FILTER (WHERE json_extract(payload,'$.metrics')='{}' OR EXISTS(
+    SELECT 1 FROM json_each(samples.payload,'$.metrics.disks') WHERE json_extract(value,'$.unavailable')=1
+   )) AS unavailable, max(CASE WHEN json_extract(payload,'$.metrics')<>'{}' THEN
+    (SELECT max(CASE json_extract(value,'$.status') WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END)
+     FROM json_each(samples.payload,'$.checks') WHERE json_extract(value,'$.key')<>'disk_availability')
+   END) AS finding FROM samples WHERE target=? AND ts>=? AND ts<?
+  `).get(id,from,to),
   report:day=>{const r=db.prepare('SELECT payload FROM daily_reports WHERE day=?').get(day);return r?JSON.parse(r.payload):null;},
   reports:()=>db.prepare('SELECT day FROM daily_reports ORDER BY day DESC LIMIT 90').all().map(r=>r.day),
   saveReport:r=>db.prepare('INSERT OR IGNORE INTO daily_reports(day,payload) VALUES(?,?)').run(r.date,JSON.stringify(r)),

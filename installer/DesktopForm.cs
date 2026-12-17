@@ -194,7 +194,7 @@ sealed class DesktopForm : Form {
  }
  async Task GetReport(){
   string day=date.SelectedItem as string;if(day==null)return;int rev=++revision;var all=S(A(M(await engine.Get("/api/report?date="+Uri.EscapeDataString(day))),"rows"));if(rev!=revision||page!=4)return;
-  reports.Rows.Clear();int gaps=0;foreach(var raw in all){var x=M(raw);string status=T(x,"status");if(status=="unknown"||status=="partial"||status=="untested")gaps++;int i=reports.Rows.Add(T(x,"name"),T(x,"group"),T(x,"checks"),T(x,"unavailable"),DeskStyle.Level(status));reports.Rows[i].Cells[4].Style.ForeColor=DeskStyle.LevelColor(status);}
+  reports.Rows.Clear();int gaps=0;foreach(var raw in all){var x=M(raw);string status=T(x,"status");if(T(x,"unavailable")!="0"||status=="unknown"||status=="partial"||status=="untested")gaps++;int i=reports.Rows.Add(T(x,"name"),T(x,"group"),T(x,"checks"),T(x,"unavailable"),DeskStyle.Level(status));reports.Rows[i].Cells[4].Style.ForeColor=DeskStyle.LevelColor(status);}
   reportInfo.Text=day+"   ·   "+all.Length+" 个目标   ·   "+gaps+" 个存在采集缺口";
  }
  async Task GetAudit(){

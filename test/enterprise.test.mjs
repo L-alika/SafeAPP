@@ -53,16 +53,30 @@ test('企业写入接口拒绝无同源来源的请求，确认前不得启用�
   assert.equal((await fetch(baseUrl+'/api/audit').then(r=>r.json())).length,3);
  }finally{await app.close();if(fs.existsSync(file))fs.unlinkSync(file);fs.rmdirSync(dir);}
 });
-test('日报区分缺采样、无法采集、部分不可用和正常，并在 08:00 后只归档一次',()=>{
- const st=createStore(':memory:');const c=config({targets:[0,1,2,3].map(row)});
+test('日报区分缺采样、无法采集、部分不可用和正常，并在 08:00 后只归档一次',async()=>{
+ const st=createStore(':memory:');const c=config({targets:[0,1,2,3,4,5].map(row)});
+ const app=makeApp(c,st,async()=>ok,{scheduleInitially:false});
  const morning=new Date(2026,8,4,8,3);const w=previousDay(morning);const t=w.from+2000;
  st.add(t,'linux-0',ok,c);st.add(t,'linux-1',failed,c);st.add(t,'linux-2',failed,c);st.add(t+1,'linux-2',ok,c);
+ st.add(t,'linux-4',failed,c);
+ st.add(t+1,'linux-4',{...ok,checks:[...ok.checks,{key:'cpu',label:'CPU',status:'critical'}]},c);
+ st.add(t,'linux-5',{metrics:{cpu:40,disks:[{path:'/',unavailable:true}]},checks:[...ok.checks,{key:'disk_availability',label:'disk',status:'warning'}]},c);
  try{
-  assert.deepEqual(buildDaily(st,c.targets,w).rows.map(r=>r.status),['ok','unknown','partial','untested']);
+  const report=buildDaily(st,c.targets,w);
+  assert.deepEqual(report.rows.map(r=>r.status),['ok','unknown','partial','untested','critical','partial']);
+  assert.deepEqual(report.rows.map(r=>r.unavailable),[0,1,1,0,1,1]);
+  assert.equal(report.rows[4].coverage,'partial');
   assert.equal(maybeDaily(st,c.targets,new Date(2026,8,4,7,59)),null);
   assert.equal(maybeDaily(st,c.targets,morning).date,'2026-09-03');
   assert.equal(maybeDaily(st,c.targets,morning),null);assert.deepEqual(st.reports(),['2026-09-03']);
- }finally{st.close();}
+  await new Promise(r=>app.server.listen(0,'127.0.0.1',r));
+  c.port=app.server.address().port;
+  const baseUrl='http://127.0.0.1:'+c.port;
+  const api=await fetch(baseUrl+'/api/report?date='+w.key).then(r=>r.json());
+  assert.equal(api.rows[4].status,'critical');assert.equal(api.rows[4].unavailable,1);
+  const csv=await fetch(baseUrl+'/api/report.csv?date='+w.key).then(r=>r.text());
+  assert(csv.split('\r\n').some(line=>line.includes('Linux 4')&&line.endsWith(',"2","1","\u4e25\u91cd"')));
+ }finally{await app.close();}
 });
 test('飞书签名必填、限制目的域、禁止跳转，业务错误不能判为送达',async()=>{
  const env={HOOK:'https://open.feishu.cn/open-apis/bot/v2/hook/aaaaaaaaaaaaaaaa',SIGN:'test-key'};
