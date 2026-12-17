@@ -1,0 +1,23 @@
+[Unit]
+Description=Server Inspection Manager
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=inspection
+Group=inspection
+WorkingDirectory=/var/lib/inspection
+EnvironmentFile=-/etc/inspection/manager.env
+ExecStart=/opt/inspection/node/bin/node /opt/inspection/app/src/main.mjs /etc/inspection/config.local.json
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/inspection
+
+[Install]
+WantedBy=multi-user.target

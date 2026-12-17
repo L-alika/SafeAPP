@@ -1,0 +1,20 @@
+{
+  "feishu": {
+    "enabled": true,
+    "id": "ops_feishu",
+    "type": "feishu",
+    "webhookEnv": "INSPECTION_FEISHU_WEBHOOK",
+    "signingSecretEnv": "INSPECTION_FEISHU_SECRET"
+  },
+  "email": {
+    "enabled": true,
+    "id": "ops_mail",
+    "type": "email",
+    "host": "smtp.internal.example",
+    "port": 465,
+    "from": "inspection@example.test",
+    "to": "ops@example.test",
+    "userEnv": "INSPECTION_SMTP_USER",
+    "passwordEnv": "INSPECTION_SMTP_PASS"
+  }
+}

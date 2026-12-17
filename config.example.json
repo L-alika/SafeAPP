@@ -1,0 +1,12 @@
+{
+  "port": 8765,
+  "intervalSeconds": 60,
+  "retentionDays": 30,
+  "parallel": 4,
+  "failuresToAlert": 2,
+  "successesToRecover": 2,
+  "notification": {
+    "enabled": false
+  },
+  "targets": []
+}

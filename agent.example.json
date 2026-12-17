@@ -1,0 +1,7 @@
+{
+  "port": 8766,
+  "tokenEnv": "INSPECTION_AGENT_TOKEN",
+  "disks": [
+    "."
+  ]
+}

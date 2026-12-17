@@ -1,0 +1,16 @@
+/data/
+/dist/
+/workspace/
+/config.local.json
+/agent.local.json
+.env*
+*.local.json
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.exe
+*.zip
+*.log
+__pycache__/
+*.py[cod]

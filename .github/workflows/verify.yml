@@ -1,0 +1,37 @@
+name: Verify SafeAPP
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    name: Linux core and agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: node --test 'test/*.test.mjs'
+      - run: python -B linux-agent/test-agent.py
+  windows:
+    name: Windows installer lifecycle
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+      - shell: pwsh
+        run: |
+          node --test 'test/*.test.mjs'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./installer/fetch-tools.ps1
+          ./installer/build-release.ps1
+          ./installer/test-release.ps1

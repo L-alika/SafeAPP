@@ -1,0 +1,3 @@
+id,name,type,url,group,owner,profile,tokenEnv
+linux-01,生产应用节点 01,agent,https://node01.internal.example:8766/metrics,生产应用,运维,standard,INSPECTION_LINUX01_TOKEN
+linux-02,数据库节点 02,agent,https://node02.internal.example:8766/metrics,数据服务,数据团队,critical,INSPECTION_LINUX02_TOKEN
