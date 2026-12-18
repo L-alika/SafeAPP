@@ -35,7 +35,7 @@ test('SQLite 留存、事件、活动告警；样本缺失不会让资源指标�
  try{
   const ts=Date.now();
   st.add(ts-3*86400000,'s',data(check('cpu','critical')),cfg);
-  st.add(ts-500,'s',data(check('cpu','critical')),cfg);
+  st.add(ts-3*86400000+500,'s',data(check('cpu','critical')),cfg);
   st.add(ts-400,'s',data(check('cpu','ok')),cfg);
   st.add(ts-300,'s',data(check('availability','critical')),cfg);
   st.add(ts-200,'s',data(check('cpu','ok')),cfg);
@@ -43,7 +43,7 @@ test('SQLite 留存、事件、活动告警；样本缺失不会让资源指标�
   st.add(ts-100,'s',data(check('cpu','ok')),cfg);
   assert.equal(st.alerts('s').length,0);
   assert.deepEqual(st.events(10).map(x=>x.status),['ok','critical']);
-  st.prune(ts,1);assert.equal(st.history('s',60).length,5);
+  st.prune(ts,1);assert.equal(st.history('s',60).length,4);
  }finally{st.close();}
 });
 test('指标严格过滤，不接受非法百分比或磁盘容量',()=>{

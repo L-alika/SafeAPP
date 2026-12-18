@@ -26,8 +26,19 @@ def memory_usage():
     available = counters.get("MemAvailable", sum(counters.get(k, 0) for k in ("MemFree", "Buffers", "Cached")))
     return round(100 * (1 - min(available, total) / total), 1)
 
-def disk_usage(path):
+def mounted_paths():
+    # Linux mountinfo reports the mount point in field 5; octal escapes include spaces.
+    with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as handle:
+        return {re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), row.split()[4])
+                for row in handle if len(row.split()) >= 6}
+
+def disk_usage(path, mounts=None):
     try:
+        # A disconnected mount may leave a directory behind: never measure its parent volume.
+        if mounts is None:
+            mounts = mounted_paths()
+        if os.path.normpath(path) not in mounts:
+            raise ValueError("mount point unavailable")
         stats = os.statvfs(path)
         capacity = stats.f_blocks * stats.f_frsize
         available = stats.f_bavail * stats.f_frsize
@@ -45,8 +56,12 @@ def sample(paths):
         raise ValueError("CPU sample unavailable")
     with open("/proc/uptime", encoding="ascii") as handle:
         uptime = int(float(handle.readline().split()[0]))
+    try:
+        mounts = mounted_paths()
+    except OSError:
+        mounts = set()
     return dict(cpu=round(100 * (1 - (second_idle-idle)/(second_total-total)), 1), memory=memory_usage(),
-                uptime=uptime, disks=[disk_usage(path) for path in paths])
+                uptime=uptime, disks=[disk_usage(path, mounts) for path in paths])
 
 def settings(env):
     bind = ipaddress.IPv4Address(env.get("INSPECTION_BIND", "127.0.0.1"))

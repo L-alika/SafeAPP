@@ -30,6 +30,12 @@ class Tests(unittest.TestCase):
             self.assertEqual(agent.memory_usage(),60)
         with patch.object(agent.os,"statvfs",side_effect=OSError,create=True):
             self.assertTrue(agent.disk_usage("/tmp")["unavailable"])
+    def test_disconnected_mount_never_counts_root_volume(self):
+        with patch.object(agent.os, "statvfs", create=True) as stat:
+            self.assertTrue(agent.disk_usage("/data", {"/"})["unavailable"])
+            stat.assert_not_called()
+        with patch("builtins.open", unittest.mock.mock_open(read_data="25 24 0:1 / /data\\040volume rw - ext4 /dev/a rw\n")):
+            self.assertEqual(agent.mounted_paths(), {"/data volume"})
     def test_real_http_loopback_read_only(self):
         metrics={"cpu":2,"memory":4,"uptime":10,"disks":[{"path":"/","unavailable":True}]}
         with patch.object(agent,"sample",return_value=metrics):

@@ -14,7 +14,7 @@ sealed class DesktopForm : Form {
  readonly Label[] kpis=new Label[4];
  readonly DataGridView overview=DeskStyle.Grid("服务器","分组","最新状态","主要读数"), assets=DeskStyle.Grid("名称 / ID","分组","业务归属","采集类型","状态","告警"),
  details=DeskStyle.Grid("时间","状态","CPU %","内存 %","HTTP / 延迟"), alerts=DeskStyle.Grid("时间","资产","检查项","状态","读数","确认状态"),
- reports=DeskStyle.Grid("资产","分组","采样次数","缺口次数","报告结果"), audit=DeskStyle.Grid("时间","操作","摘要");
+ reports=DeskStyle.Grid("资产","分组","采样次数","缺口次数","报告结果","连接失败","最长间隔"), audit=DeskStyle.Grid("时间","操作","摘要");
  readonly TrendView trend=new TrendView();
  readonly Panel empty=new Panel{Dock=DockStyle.Fill,BackColor=Color.White,Padding=new Padding(24)};
  readonly ComboBox alarmView=DeskStyle.Choice("告警范围",138),group=DeskStyle.Choice("分组"), target=DeskStyle.Choice("目标",220), range=DeskStyle.Choice("采样数",90), date=DeskStyle.Choice("日报日期",145);
@@ -36,12 +36,13 @@ sealed class DesktopForm : Form {
   var banner=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new Padding(0,9,0,0)};
   banner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));banner.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));banner.RowStyles.Add(new RowStyle(SizeType.Absolute,48));banner.RowStyles.Add(new RowStyle(SizeType.Percent,100));
   sub.ForeColor=DeskStyle.Sub;mode.ForeColor=DeskStyle.Blue;banner.Controls.Add(header,0,0);banner.Controls.Add(sub,0,1);banner.Controls.Add(mode,1,0);mode.Anchor=AnchorStyles.Right;content.Controls.Add(banner);
-  var bar=DeskStyle.Bar();var prefs=DeskStyle.Button("设置");
+  var bar=DeskStyle.Bar();var prefs=DeskStyle.Button("设置");var operations=DeskStyle.Button("通知 / AI");
   refresh.Click+=async(s,e)=>{if(!engine.Running)await Start();else await Reload();};
   schedule.Click+=async(s,e)=>await Guard(async()=>{bool go=!Y(last,"scheduleOn");if(go&&MessageBox.Show(this,"开始后会定时请求已启用的服务器。请确认你已获得巡检授权。","启动定时巡检",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;await engine.Post("/api/schedule",DesktopEngine.Data("enabled",go));await Reload();});
   prefs.Click+=(s,e)=>{using(var dialog=new ConfigEditor(work))if(dialog.ShowDialog(this)==DialogResult.OK){Say("配置已保存，重新打开巡航后生效。");if(!engine.Running)BeginInvoke(new Action(async()=>await Start()));}};
+  operations.Click+=(s,e)=>{if(!engine.Running){Say("巡检尚未启动。",true);return;}using(var dialog=new OperationsDialog(engine)){dialog.ShowDialog(this);} };
   scan.Click+=async(s,e)=>await Guard(async()=>{await engine.Post("/api/run",DesktopEngine.Data());await Reload();});
-  bar.Controls.AddRange(new Control[]{schedule,scan,prefs,refresh});content.Controls.Add(bar);content.Controls.Add(host);hint.Dock=DockStyle.Fill;content.Controls.Add(hint);frame.Controls.Add(content);Controls.Add(frame);
+  bar.Controls.AddRange(new Control[]{schedule,scan,prefs,operations,refresh});content.Controls.Add(bar);content.Controls.Add(host);hint.Dock=DockStyle.Fill;content.Controls.Add(hint);frame.Controls.Add(content);Controls.Add(frame);
   pages[0]=Home();pages[1]=Inventory();pages[2]=Details();pages[3]=Alerts();pages[4]=Reports();pages[5]=Audit();
   foreach(var p in pages){p.Dock=DockStyle.Fill;p.Visible=false;host.Controls.Add(p);}
   timer.Interval=9000;timer.Tick+=async(s,e)=>await Reload(false);
@@ -55,7 +56,7 @@ sealed class DesktopForm : Form {
   var list=LayoutGrid(9);list.RowStyles.Add(new RowStyle(SizeType.Absolute,66));
   var brand=DeskStyle.Label("◈  巡  航",DeskStyle.Section);brand.ForeColor=Color.White;brand.Margin=new Padding(12,12,0,0);list.Controls.Add(brand,0,0);
   for(int i=0;i<6;i++){int ix=i;list.RowStyles.Add(new RowStyle(SizeType.Absolute,44));var b=new Button{Dock=DockStyle.Fill,Text=(i+1).ToString("00")+"    "+titles[i],TextAlign=ContentAlignment.MiddleLeft,FlatStyle=FlatStyle.Flat,ForeColor=Color.FromArgb(219,233,249),BackColor=DeskStyle.Navy,Margin=new Padding(1,2,1,2),Padding=new Padding(9,0,0,0),UseVisualStyleBackColor=false,AccessibleName=titles[i]};b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Color.FromArgb(34,68,104);b.Click+=async(s,e)=>{ShowPage(ix);await LoadPage();};nav[i]=b;list.Controls.Add(b,0,i+1);}
-  list.RowStyles.Add(new RowStyle(SizeType.Percent,100));list.RowStyles.Add(new RowStyle(SizeType.Absolute,30));var foot=DeskStyle.Label("Windows 客户端 · 0.5",DeskStyle.Small);foot.ForeColor=Color.FromArgb(174,196,226);foot.Margin=new Padding(9,0,0,0);list.Controls.Add(foot,0,8);side.Controls.Add(list);return side;
+  list.RowStyles.Add(new RowStyle(SizeType.Percent,100));list.RowStyles.Add(new RowStyle(SizeType.Absolute,30));var foot=DeskStyle.Label("Windows 客户端 · 0.6",DeskStyle.Small);foot.ForeColor=Color.FromArgb(174,196,226);foot.Margin=new Padding(9,0,0,0);list.Controls.Add(foot,0,8);side.Controls.Add(list);return side;
  }
  static Panel View(Control bar,Control body,Control caption=null){
   var p=new Panel{BackColor=DeskStyle.Surface};var l=LayoutGrid(caption==null?2:3);
@@ -92,6 +93,7 @@ sealed class DesktopForm : Form {
   var b=DeskStyle.Bar();b.Controls.AddRange(new Control[]{DeskStyle.Inline("日期"),date,export,print});
   date.SelectedIndexChanged+=async(s,e)=>{if(!settling&&page==4)await Guard(GetReport);};
   export.Click+=async(s,e)=>{if(date.SelectedItem!=null){var d=(string)date.SelectedItem;await Save("/api/report.csv?date="+Uri.EscapeDataString(d),"巡检日报-"+d+".csv");}};
+  var ai=DeskStyle.Button("本地 AI 总结",true);ai.Click+=(s,e)=>{if(!engine.Running){Say("巡检尚未启动。",true);return;}using(var dialog=new OperationsDialog(engine,date.SelectedItem as string??null)){dialog.ShowDialog(this);}};b.Controls.Add(ai);
   print.Click+=(s,e)=>PrintReport();return View(b,reports,reportInfo);
  }
  Panel Audit(){var b=DeskStyle.Bar();b.Controls.Add(DeskStyle.Inline("资产录入、启停和手动巡检都保留本地操作记录。"));return View(b,audit);}
@@ -143,7 +145,7 @@ sealed class DesktopForm : Form {
   if(fetching||!engine.Running||closing)return;fetching=true;int generation=session;
   try{
    var update=M(await engine.Get("/api/status"));if(generation!=session||closing)return;last=update;records=S(A(last,"targets")).Select(M).ToArray();manage=Y(last,"canManage");
-   var n=M(A(last,"notification"));mode.Text=(Y(last,"scheduleOn")?"定时巡检运行中":"待命 · 定时巡检未开启")+(n.Count==0?"":"  /  "+(T(n,"type")=="feishu"?"飞书":"邮件"));
+   var n=M(A(last,"notification"));mode.Text=(Y(last,"scheduleOn")?"定时巡检运行中":"待命 · 定时巡检未开启")+(n.Count==0?"":"  /  "+(T(n,"type")=="feishu"?"飞书":T(n,"type")=="email"?"邮件":"邮件 + 飞书"));
    settling=true;
    try{
     string current=group.Text;var old=target.SelectedItem as Target;group.Items.Clear();group.Items.Add("所有分组");group.Items.AddRange(records.Select(r=>T(r,"group")).Distinct().OrderBy(v=>v).Cast<object>().ToArray());
@@ -192,9 +194,10 @@ sealed class DesktopForm : Form {
   string old=date.SelectedItem as string;settling=true;date.Items.Clear();date.Items.AddRange(list);if(list.Length>0){int i=date.FindStringExact(old??"");date.SelectedIndex=i>=0?i:0;}settling=false;
   if(date.SelectedItem==null){reports.Rows.Clear();reportInfo.Text="暂无报告。每天 08:00 后归档前一日巡检。";}else await GetReport();ControlsState();
  }
+ static string Gap(IDictionary<string,object> x){var v=A(x,"maxGapMs");if(v==null)return "—";try{return (Convert.ToDouble(v)/60000).ToString("0.#")+" min";}catch{return "—";}}
  async Task GetReport(){
   string day=date.SelectedItem as string;if(day==null)return;int rev=++revision;var all=S(A(M(await engine.Get("/api/report?date="+Uri.EscapeDataString(day))),"rows"));if(rev!=revision||page!=4)return;
-  reports.Rows.Clear();int gaps=0;foreach(var raw in all){var x=M(raw);string status=T(x,"status");if(T(x,"unavailable")!="0"||status=="unknown"||status=="partial"||status=="untested")gaps++;int i=reports.Rows.Add(T(x,"name"),T(x,"group"),T(x,"checks"),T(x,"unavailable"),DeskStyle.Level(status));reports.Rows[i].Cells[4].Style.ForeColor=DeskStyle.LevelColor(status);}
+  reports.Rows.Clear();int gaps=0;foreach(var raw in all){var x=M(raw);string status=T(x,"status");if(T(x,"unavailable")!="0"||status=="unknown"||status=="partial"||status=="untested")gaps++;int i=reports.Rows.Add(T(x,"name"),T(x,"group"),T(x,"checks"),T(x,"unavailable"),DeskStyle.Level(status),T(x,"availabilityFailures","—"),Gap(x));reports.Rows[i].Cells[4].Style.ForeColor=DeskStyle.LevelColor(status);}
   reportInfo.Text=day+"   ·   "+all.Length+" 个目标   ·   "+gaps+" 个存在采集缺口";
  }
  async Task GetAudit(){
@@ -261,7 +264,12 @@ sealed class DesktopForm : Form {
    try{await engine.Post("/api/run",DesktopEngine.Data());throw new Exception("manual run unexpectedly accepted a paused asset");}catch(InvalidOperationException){}
    ShowPage(5);await LoadPage();if(audit.Rows.Count!=1)throw new InvalidOperationException("Missing import audit entry.");
    ShowPage(0);PerformLayout();Refresh();using(var bmp=new Bitmap(Width,Height)){DrawToBitmap(bmp,new Rectangle(0,0,Width,Height));bmp.Save(Path.ChangeExtension(output,".png"),System.Drawing.Imaging.ImageFormat.Png);}
-   File.WriteAllText(output,"PASS: native WinForms window, empty real workbench, no background polling, paused import, audit");
+   var settings=M(await engine.Get("/api/notice-settings"));if(Y(M(A(settings,"email")),"enabled")||Y(M(A(settings,"feishu")),"enabled")||!Y(settings,"writable"))throw new InvalidOperationException("New notification settings must start disabled with protected storage available.");
+   if(Y(M(await engine.Get("/api/model-settings")),"remote"))throw new InvalidOperationException("Initial model endpoint must be loopback.");
+   if(S(await engine.Get("/api/analysis-jobs")).Length!=0||Y(M(await engine.Get("/api/analysis-policy")),"enabled"))throw new InvalidOperationException("Unexpected initial AI job/policy.");
+   using(var ops=new OperationsDialog(engine)){ops.Show(this);for(int i=0;i<30&&!ops.Loaded;i++)await Task.Delay(100);if(!ops.Loaded)throw new InvalidOperationException("New operations dialog failed to initialize.");ops.PerformLayout();using(var pic=new Bitmap(ops.Width,ops.Height)){ops.DrawToBitmap(pic,new Rectangle(0,0,ops.Width,ops.Height));pic.Save(Path.ChangeExtension(output,".notifications.png"),System.Drawing.Imaging.ImageFormat.Png);}ops.Close();}
+   using(var ops=new OperationsDialog(engine,"")){ops.Show(this);for(int i=0;i<30&&!ops.Loaded;i++)await Task.Delay(100);if(!ops.Loaded)throw new InvalidOperationException("Analysis dialog failed to initialize.");ops.PerformLayout();using(var pic=new Bitmap(ops.Width,ops.Height)){ops.DrawToBitmap(pic,new Rectangle(0,0,ops.Width,ops.Height));pic.Save(Path.ChangeExtension(output,".analysis.png"),System.Drawing.Imaging.ImageFormat.Png);}ops.Close();}
+   File.WriteAllText(output,"PASS: native WinForms window, empty real workbench, no background polling, paused import, audit, new settings and AI dialog");
   }catch(Exception e){File.WriteAllText(output,"FAIL: "+e);Environment.ExitCode=1;}
   finally{Close();}
  }

@@ -9,7 +9,7 @@ $node=Join-Path $dist 'node-v24.24.0-win-x64.stage'
 if(!(Test-Path -LiteralPath $node) -or (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash -ne '48D1892809AC34D21AED7B21B3FBF6D6A4273B34A6637215E02F2D8FCEFCB38E'){throw 'The pinned official Node.js 24.24.0 Windows x64 runtime is required.'}
 $native=Join-Path $dist 'native-app.exe'
 $base=@('/nologo','/optimize+','/target:winexe','/platform:x64','/codepage:65001','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll','/main:DesktopEntry',('/win32manifest:'+(Join-Path $PSScriptRoot 'compat.manifest')),('/win32icon:'+(Join-Path $PSScriptRoot 'inspection.ico')))
-$source=@('DesktopEntry.cs','DesktopEngine.cs','DesktopForm.cs','DesktopViews.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$source=@('DesktopEntry.cs','DesktopEngine.cs','DesktopForm.cs','DesktopViews.cs','OperationsDialog.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 & $csc @base ('/out:'+$native) @source
 if($LASTEXITCODE){throw 'Native client build failed'}
 Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem

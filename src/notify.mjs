@@ -69,7 +69,7 @@ export async function sendMail(cfg,text,messageId,connect=tls.connect){
   await cmd('MAIL FROM:<'+cfg.from+'>',[250],'sender');
   await cmd('RCPT TO:<'+cfg.to+'>',[250,251],'recipient');
   await cmd('DATA',[354],'data');
-  const subject=Buffer.from('巡航 · 巡检告警').toString('base64');
+  const subject=Buffer.from(cfg.subject??'巡航 · 巡检告警').toString('base64');
   const safeId=createHash('sha256').update(String(messageId)).digest('hex').slice(0,24);
   const body=(Buffer.from(text).toString('base64').match(/.{1,76}/g)??[]).join('\r\n');
   await cmd('From: '+cfg.from+'\r\nTo: '+cfg.to+'\r\nSubject: =?UTF-8?B?'+subject+'?=\r\nDate: '+new Date().toUTCString()+'\r\nMessage-ID: <'+safeId+'@inspection.local>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n'+body+'\r\n.',[250],'submit');

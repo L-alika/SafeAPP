@@ -60,7 +60,7 @@ async function loadReport(){
   $('printDate').textContent=(model?.demo?'演示数据 · ':'')+p.date+' 巡检日报';
   $('reportCsv').href='/api/report.csv?date='+encodeURIComponent(p.date);
   $('reportHint').textContent=p.date+' · '+p.rows.length+' 个目标 · '+short+' 个存在采集缺口（未知／未检全／未巡检）';
-  $('reportTable').replaceChildren(rows(['资产','分组','采样次数','缺口次数','结果'],p.rows.map(r=>[r.name,r.group,r.checks,r.unavailable,status[r.status]??'未知'])));
+  $('reportTable').replaceChildren(rows(['资产','分组','采样次数','缺口次数','结果','连接失败','最长间隔 / 分钟'],p.rows.map(r=>[r.name,r.group,r.checks,r.unavailable,status[r.status]??'未知',r.availabilityFailures??'—',r.maxGapMs==null?'—':(r.maxGapMs/60000).toFixed(1)])));
  }catch{$('reportHint').textContent='该日报暂不可用。';$('reportTable').replaceChildren();}
 }
 async function audit(){

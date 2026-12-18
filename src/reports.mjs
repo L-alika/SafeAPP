@@ -6,10 +6,13 @@ export function previousDay(at=new Date()){
 }
 export function buildDaily(store,targets,window,generated=Date.now()){
  const rows=targets.map(t=>{
- const {checks,missing,unavailable,finding}=store.dailyCoverage(t.id,window.from,window.to);
+ const {checks,missing,unavailable,finding,firstSampleAt,lastSampleAt,cpuPeak,memoryPeak,diskPeak,latencyPeak,availabilityFailures}=store.dailyCoverage(t.id,window.from,window.to);
  const coverage=!checks?'untested':missing===checks?'unknown':unavailable>0?'partial':'complete';
  const status=finding===2?'critical':finding===1?'warning':coverage==='complete'?'ok':coverage;
- return {id:t.id,name:t.name,group:t.group,owner:t.owner,checks,unavailable,status,coverage};
+ return {id:t.id,name:t.name,group:t.group,owner:t.owner,checks,unavailable,status,coverage,
+   firstSampleAt,lastSampleAt,maxGapMs:store.maxSampleGap(t.id,window.from,window.to),
+   validSamples:checks-missing,completeSamples:checks-unavailable,missingSamples:missing,availabilityFailures,
+   metrics:{cpuPeak,memoryPeak,diskPeak,latencyPeak}};
  });
  return {date:window.key,from:window.from,to:window.to,generated,rows};
 }

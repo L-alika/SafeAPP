@@ -13,22 +13,22 @@ SetCompressor /SOLID lzma
 !ifndef SETUPOUT
   !define SETUPOUT "..\dist\ServerInspection-Setup-x64.exe"
 !endif
-!define APPBIN "app-0.5.0"
-!define RELEASE "0.5.0"
+!define APPBIN "app-0.6.0"
+!define RELEASE "0.6.0"
 !define COMPANY "巡航"
 !define PRODUCT "巡航服务器巡检"
 Name "${PRODUCT}"
 OutFile "${SETUPOUT}"
 InstallDir "$LOCALAPPDATA\ServerInspection"
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
-BrandingText "Server Inspection 0.5"
-VIProductVersion "0.5.0.0"
+BrandingText "Server Inspection 0.6"
+VIProductVersion "0.6.0.0"
 VIAddVersionKey /LANG=2052 "ProductName" "${PRODUCT}"
 VIAddVersionKey /LANG=2052 "FileDescription" "巡航服务器巡检 安装程序"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "Copyright (c) 2026 Server Inspection"
 VIAddVersionKey /LANG=2052 "CompanyName" "${COMPANY}"
-VIAddVersionKey /LANG=2052 "FileVersion" "0.5.0"
-VIAddVersionKey /LANG=2052 "ProductVersion" "0.5.0"
+VIAddVersionKey /LANG=2052 "FileVersion" "0.6.0"
+VIAddVersionKey /LANG=2052 "ProductVersion" "0.6.0"
 !define MUI_ICON "inspection.ico"
 !define MUI_UNICON "inspection.ico"
 !define MUI_ABORTWARNING
@@ -80,6 +80,12 @@ Function .onInit
   ReadRegStr $LegacyRelease HKCU "${REGKEY}" "PreviousLegacy"
   ${If} $PrevVersion == "0.4.0"
     StrCpy $LegacyRelease "0.4.0"
+  ${ElseIf} $PrevVersion == "0.5.0"
+    ${If} $LegacyRelease == "0.4.0"
+      StrCpy $LegacyRelease "0.4.0;0.5.0"
+    ${Else}
+      StrCpy $LegacyRelease "0.5.0"
+    ${EndIf}
   ${EndIf}
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
@@ -211,6 +217,7 @@ SectionEnd
 
 Function RememberDesktopChoice
   ${If} $PrevVersion != "0.4.0"
+  ${AndIf} $PrevVersion != "0.5.0"
   ${AndIf} $PrevVersion != "${RELEASE}"
     Return
   ${EndIf}

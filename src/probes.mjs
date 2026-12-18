@@ -48,7 +48,8 @@ export async function inspect(target){
   const m=validMetrics(data),b=target.thresholds;
   const disks=m.disks.filter(d=>!d.unavailable);
   const checks=[{key:'availability',label:'数据采集',status:'ok'},condition('cpu','CPU',m.cpu,'%',b.cpu),condition('memory','内存',m.memory,'%',b.memory)];
-  if(disks.length)checks.push(condition('disk','磁盘最高使用率',Math.max(...disks.map(d=>d.used)),'%',b.disk));
+  const partial=m.disks.some(d=>d.unavailable);
+  if(disks.length)checks.push({...condition('disk','磁盘最高使用率',Math.max(...disks.map(d=>d.used)),'%',b.disk),...(partial?{coverage:'partial'}:{})});
   checks.push({key:'disk_availability',label:'磁盘采集完整性',status:m.disks.some(d=>d.unavailable)?'warning':'ok'});
   return {metrics:m,checks};
  }catch(e){

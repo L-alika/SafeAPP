@@ -5,7 +5,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
 static class SetupProgram {
- internal const string Release="0.5.0";
+ internal const string Release="0.6.0";
  const string NodeHash="48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e";
  const long NodeLength=91081032;
  static Assembly Ass { get {return Assembly.GetExecutingAssembly();} }
@@ -23,7 +23,7 @@ static class SetupProgram {
   }
   if(new FileInfo(dst).Length!=NodeLength||Hash(dst)!=NodeHash)throw new InvalidDataException("内置运行时的 SHA-256 不匹配。");
  }
- static readonly string[] Required={"src/main.mjs","src/config.mjs","web/index.html","config.example.json","README.md","NODE-LICENSE.txt","fleet-template.csv","notifications.example.json","ServerInspection.exe"};
+ static readonly string[] Required={"src/main.mjs","src/config.mjs","src/settings.mjs","src/analysis.mjs","src/operations.mjs","src/model-settings.mjs","web/index.html","config.example.json","README.md","NODE-LICENSE.txt","fleet-template.csv","notifications.example.json","ServerInspection.exe"};
  static void ExtractApp(string target){
   using(var stream=Ass.GetManifestResourceStream("app.zip"))
   using(var zip=new ZipArchive(stream,ZipArchiveMode.Read)){
