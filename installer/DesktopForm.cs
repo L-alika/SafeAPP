@@ -9,7 +9,7 @@ using System.Windows.Forms;
 sealed class DesktopForm : Form {
  readonly DesktopEngine engine; readonly string work;
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
- readonly Panel host=new Panel{Dock=DockStyle.Fill}; readonly Panel[] pages=new Panel[6]; readonly Button[] nav=new Button[6];
+ readonly Panel host=new Panel{Dock=DockStyle.Fill,AutoScroll=true,Name="MainPageHost"}; readonly Panel[] pages=new Panel[6]; readonly Button[] nav=new Button[6];
  readonly Label header=DeskStyle.Label("巡检概览",DeskStyle.Title), sub=DeskStyle.Label("服务器健康 · 本机运维工作台"), hint=DeskStyle.Label("正在准备…",DeskStyle.Small), mode=DeskStyle.Label("准备就绪");
  readonly Label[] kpis=new Label[4], reportKpis=new Label[4];
  readonly ComboBox reportFilter=DeskStyle.Choice("风险筛选",135);
@@ -33,57 +33,120 @@ sealed class DesktopForm : Form {
  IDictionary<string,object> last=new Dictionary<string,object>();
  bool changing,fetching,settling,closing,permitClose,manage;int page,revision,session;
  public DesktopForm(string app,string workspace,bool autoStart){
-  work=workspace;engine=new DesktopEngine(app,workspace);Text="巡航 · 服务器巡检";Name="ServerInspectionDesktop";AccessibleName=Text;try{Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);}catch{}
-  Font=DeskStyle.Body;BackColor=DeskStyle.Surface;ForeColor=DeskStyle.Ink;AutoScaleMode=AutoScaleMode.Dpi;
-  ClientSize=new Size(1260,775);MinimumSize=new Size(955,650);StartPosition=FormStartPosition.CenterScreen;
-  var frame=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};
-  frame.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,188));frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));frame.Controls.Add(Sidebar());
-  var content=LayoutGrid(4);content.Padding=new Padding(20,10,20,7);content.RowStyles.Add(new RowStyle(SizeType.Absolute,76));content.RowStyles.Add(new RowStyle(SizeType.Absolute,46));content.RowStyles.Add(new RowStyle(SizeType.Percent,100));content.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
-  var banner=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new Padding(0,9,0,0)};
-  banner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));banner.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));banner.RowStyles.Add(new RowStyle(SizeType.Absolute,38));banner.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-  sub.ForeColor=DeskStyle.Sub;mode.ForeColor=DeskStyle.Blue;banner.Controls.Add(header,0,0);banner.Controls.Add(sub,0,1);banner.Controls.Add(mode,1,0);mode.Anchor=AnchorStyles.Right;content.Controls.Add(banner);
-  var bar=DeskStyle.Bar();var prefs=DeskStyle.Button("高级设置");
+  SuspendLayout();work=workspace;engine=new DesktopEngine(app,workspace);Text="巡航 · 服务器巡检";Name="ServerInspectionDesktop";AccessibleName=Text;try{Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);}catch{}
+  Font=DeskStyle.Body;BackColor=DeskStyle.Surface;ForeColor=DeskStyle.Ink;AutoScaleDimensions=DeskStyle.DesignDpi;AutoScaleMode=AutoScaleMode.Dpi;
+  ClientSize=new Size(1260,775);StartPosition=FormStartPosition.CenterScreen;
+  var frame=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty,Name="MainFrame"};frame.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+  frame.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,168));frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));frame.Controls.Add(Sidebar());
+  var content=LayoutGrid(4);content.Padding=new Padding(12,8,12,6);AutoRow(content);AutoRow(content);FillRow(content);AutoRow(content);
+  var banner=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=2,RowCount=2,Margin=Padding.Empty,Padding=new Padding(0,4,0,4),Name="MainBanner"};
+  banner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));banner.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));AutoRow(banner);AutoRow(banner);
+  sub.ForeColor=DeskStyle.Sub;mode.ForeColor=DeskStyle.Blue;banner.Controls.Add(header,0,0);banner.Controls.Add(sub,0,1);banner.SetColumnSpan(sub,2);WrapLabel(sub);banner.Controls.Add(mode,1,0);mode.Anchor=AnchorStyles.Right;content.Controls.Add(banner);
+  var bar=MainBar();var prefs=DeskStyle.Button("高级设置");
   refresh.Click+=async(s,e)=>{if(!engine.Running)await Start();else await Reload();};
   schedule.Click+=async(s,e)=>await Guard(async()=>{bool go=!Y(last,"scheduleOn");if(go&&MessageBox.Show(this,"开始后会定时请求已启用的服务器。请确认你已获得巡检授权。","启动定时巡检",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;await engine.Post("/api/schedule",DesktopEngine.Data("enabled",go));await Reload();});
   prefs.Click+=(s,e)=>{using(var dialog=new ConfigEditor(work))if(dialog.ShowDialog(this)==DialogResult.OK){Say("配置已保存，重新打开巡航后生效。");if(!engine.Running)BeginInvoke(new Action(async()=>await Start()));}};
    scan.Click+=async(s,e)=>await Guard(async()=>{await engine.Post("/api/run",DesktopEngine.Data());await Reload();});
-  bar.Controls.AddRange(new Control[]{schedule,scan,refresh,prefs});content.Controls.Add(bar);content.Controls.Add(host);hint.Dock=DockStyle.Fill;content.Controls.Add(hint);frame.Controls.Add(content);Controls.Add(frame);
+  bar.Controls.AddRange(new Control[]{schedule,scan,refresh,prefs});content.Controls.Add(bar);content.Controls.Add(host);hint.Name="MainStatus";WrapLabel(hint);content.Controls.Add(hint);frame.Controls.Add(content);Controls.Add(frame);
   pages[0]=Home();pages[1]=Inventory();pages[2]=Details();pages[3]=Alerts();pages[4]=Reports();pages[5]=Audit();
-  foreach(var p in pages){p.Dock=DockStyle.Fill;p.Visible=false;host.Controls.Add(p);}
+  for(int i=0;i<pages.Length;i++){var p=pages[i];p.Name="MainPage"+i;p.Dock=DockStyle.Top;p.Visible=false;host.Controls.Add(p);}host.SizeChanged+=(s,e)=>ResizePage();
   timer.Interval=9000;timer.Tick+=async(s,e)=>await Reload(false);
   FormClosing+=FinishClosing;FormClosed+=(s,e)=>{timer.Dispose();engine.Dispose();};
-  ShowPage(0);ControlsState();
+  ShowPage(0);ControlsState();ResumeLayout(true);
   if(autoStart)Shown+=async(s,e)=>await Start();
  }
- static TableLayoutPanel LayoutGrid(int rows){return new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=rows,Margin=Padding.Empty};}
+ static TableLayoutPanel LayoutGrid(int rows){var t=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=rows,Margin=Padding.Empty};t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));return t;}
+ static int DpiPx(Control control,int logical){return DeskStyle.ScalePixels(logical);}
+ sealed class AdaptiveBar:FlowLayoutPanel {
+  bool fitting;readonly Dictionary<Control,int> preferredWidths=new Dictionary<Control,int>();
+  protected override void OnControlAdded(ControlEventArgs e){base.OnControlAdded(e);if(e.Control is ComboBox||e.Control is TextBox)preferredWidths[e.Control]=e.Control.Width;}
+  public AdaptiveBar(){Dock=DockStyle.Top;AutoSize=true;AutoSizeMode=AutoSizeMode.GrowAndShrink;WrapContents=true;AutoScroll=false;Margin=new Padding(0,2,0,2);Padding=new Padding(0,3,0,3);}
+  int Available(int proposed){if(proposed>0&&proposed<Int32.MaxValue)return proposed;return Parent!=null&&Parent.ClientSize.Width>0?Math.Max(1,Parent.ClientSize.Width-Parent.Padding.Horizontal-Margin.Horizontal):Math.Max(1,Width);}
+  public override Size GetPreferredSize(Size proposed){
+   int width=Available(proposed.Width),limit=Math.Max(1,width-Padding.Horizontal),used=0,row=0,total=Padding.Vertical;
+   foreach(Control c in Controls){
+    Size size=c is Label||c is Button?c.GetPreferredSize(new Size(Math.Max(1,limit-c.Margin.Horizontal),0)):c.Size;
+    int w=Math.Min(limit,Math.Max(c.MinimumSize.Width,size.Width)+c.Margin.Horizontal),h=Math.Max(c.MinimumSize.Height,size.Height)+c.Margin.Vertical;
+    if(used!=0&&used+w>limit){total+=row;row=0;used=0;}
+    used+=w;row=Math.Max(row,h);
+   }
+   return new Size(1,Math.Max(1,total+row));
+  }
+  protected override void OnLayout(LayoutEventArgs e){
+   if(!fitting){fitting=true;try{
+    int width=Math.Max(1,ClientSize.Width-Padding.Horizontal);
+    foreach(Control c in Controls){int available=Math.Max(1,width-c.Margin.Horizontal);if(c is Label){var max=new Size(available,0);if(c.MaximumSize!=max)c.MaximumSize=max;}else if(preferredWidths.ContainsKey(c)){int preferred=FindForm()!=null&&FindForm().IsHandleCreated?DpiPx(this,preferredWidths[c]):preferredWidths[c];int w=Math.Min(available,preferred);if(c.Width!=w)c.Width=w;}}
+   }finally{fitting=false;}}
+   base.OnLayout(e);
+  }
+ }
+ static AdaptiveBar MainBar(){return new AdaptiveBar();}
+ static void AutoRow(TableLayoutPanel table){table.RowStyles.Add(new RowStyle(SizeType.AutoSize));}
+ static void FillRow(TableLayoutPanel table){table.RowStyles.Add(new RowStyle(SizeType.Percent,100));}
+ static void WrapLabel(Label label){
+  label.AutoSize=true;label.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+  Action attach=()=>{var parent=label.Parent;if(parent==null)return;Action fit=()=>{if(label.Parent==parent){int width=Math.Max(1,parent.ClientSize.Width-parent.Padding.Horizontal-label.Margin.Horizontal);var max=new Size(width,0);if(label.MaximumSize!=max)label.MaximumSize=max;}};parent.SizeChanged+=(x,y)=>fit();fit();};label.ParentChanged+=(s,e)=>attach();attach();
+ }
+ sealed class KpiPanel:TableLayoutPanel {
+  readonly int logicalHeight;int shownCols,shownHeight;bool configuring;
+  public KpiPanel(int height){logicalHeight=height;Dock=DockStyle.Top;AutoSize=true;AutoSizeMode=AutoSizeMode.GrowAndShrink;ColumnCount=4;RowCount=1;Margin=new Padding(0,0,0,3);}
+  int Columns(int w){return w>=DpiPx(this,680)?4:2;}
+  int Available(int proposed){if(proposed>0&&proposed<Int32.MaxValue)return proposed;return Parent!=null&&Parent.ClientSize.Width>0?Math.Max(1,Parent.ClientSize.Width-Parent.Padding.Horizontal-Margin.Horizontal):Math.Max(1,Width);}
+  public override Size GetPreferredSize(Size proposed){int cols=Columns(Available(proposed.Width));return new Size(1,Math.Max(1,(Controls.Count+cols-1)/cols)*DpiPx(this,logicalHeight));}
+  protected override void OnLayout(LayoutEventArgs e){
+   int cols=Columns(Math.Max(1,ClientSize.Width)),height=DpiPx(this,logicalHeight);
+   if(!configuring&&(cols!=shownCols||height!=shownHeight||RowStyles.Count==0||Math.Abs(RowStyles[0].Height-height)>1)&&Controls.Count==4){
+    configuring=true;SuspendLayout();try{
+     var children=Controls.Cast<Control>().ToArray();ColumnCount=cols;RowCount=(children.Length+cols-1)/cols;ColumnStyles.Clear();RowStyles.Clear();
+     for(int i=0;i<cols;i++)ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/cols));
+     for(int i=0;i<RowCount;i++)RowStyles.Add(new RowStyle(SizeType.Absolute,height));
+     for(int i=0;i<children.Length;i++){SetColumn(children[i],i%cols);SetRow(children[i],i/cols);children[i].Margin=new Padding(0,0,i%cols==cols-1?0:DpiPx(this,8),DpiPx(this,4));}
+     shownCols=cols;shownHeight=height;
+    }finally{ResumeLayout(false);configuring=false;}
+   }
+   base.OnLayout(e);
+  }
+ }
+ static void ConfigureDialog(Form form,Size minimum){
+  form.SuspendLayout();form.AutoScaleDimensions=DeskStyle.DesignDpi;form.AutoScaleMode=AutoScaleMode.Dpi;form.Load+=(s,e)=>DeskStyle.FitWindow(form,minimum);
+ }
+ void ClampToWorkArea(){DeskStyle.FitWindow(this,new Size(720,440));}
+ protected override void OnLoad(EventArgs e){base.OnLoad(e);ClampToWorkArea();ResizePage();}
+ void ResizePage(){
+  if(page<0||page>=pages.Length||pages[page]==null)return;
+  var p=pages[page];bool narrow=host.ClientSize.Width<DpiPx(this,680);int min=page==4?(narrow?630:440):page==0?(narrow?420:310):page==2?345:page==1?320:270;
+  int height=Math.Max(host.ClientSize.Height,DpiPx(this,min));
+  if(p.Height!=height)p.Height=height;
+ }
+
  Panel Sidebar(){
-  var side=new Panel{Dock=DockStyle.Fill,BackColor=DeskStyle.Navy,Padding=new Padding(12,17,12,11)};
-  var list=LayoutGrid(13);list.RowStyles.Add(new RowStyle(SizeType.Absolute,62));
+  var side=new Panel{Dock=DockStyle.Fill,AutoScroll=true,BackColor=DeskStyle.Navy,Padding=new Padding(8,10,8,8),Margin=Padding.Empty,Name="MainSidebar"};
+  var list=LayoutGrid(12);list.Dock=DockStyle.Top;list.AutoSize=true;list.AutoSizeMode=AutoSizeMode.GrowAndShrink;AutoRow(list);
   var brand=DeskStyle.Label("◈  巡  航",DeskStyle.Section);brand.ForeColor=Color.White;brand.Margin=new Padding(12,12,0,0);list.Controls.Add(brand,0,0);
-  for(int i=0;i<6;i++){int ix=i;list.RowStyles.Add(new RowStyle(SizeType.Absolute,40));var b=new Button{Dock=DockStyle.Fill,Text=titles[i],TextAlign=ContentAlignment.MiddleLeft,FlatStyle=FlatStyle.Flat,ForeColor=Color.FromArgb(219,233,249),BackColor=DeskStyle.Navy,Margin=new Padding(1,2,1,2),Padding=new Padding(9,0,0,0),UseVisualStyleBackColor=false,AccessibleName=titles[i]};b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Color.FromArgb(34,68,104);b.Click+=async(s,e)=>{ShowPage(ix);await LoadPage();};nav[i]=b;list.Controls.Add(b,0,i+1);}
-  list.RowStyles.Add(new RowStyle(SizeType.Absolute,29));var apps=DeskStyle.Label("运维工具",DeskStyle.Small);apps.ForeColor=Color.FromArgb(155,180,211);apps.Margin=new Padding(10,9,0,0);list.Controls.Add(apps,0,7);
-  string[] sections={"analysis","notice","model"},names={"AI 分析任务","邮件 / 飞书","模型连接"};for(int i=0;i<3;i++){string sec=sections[i];list.RowStyles.Add(new RowStyle(SizeType.Absolute,36));var tool=new Button{Dock=DockStyle.Fill,Text=names[i],TextAlign=ContentAlignment.MiddleLeft,FlatStyle=FlatStyle.Flat,ForeColor=Color.FromArgb(219,233,249),BackColor=DeskStyle.Navy,Margin=new Padding(1,1,1,1),Padding=new Padding(9,0,0,0),UseVisualStyleBackColor=false};tool.FlatAppearance.BorderSize=0;tool.FlatAppearance.MouseOverBackColor=Color.FromArgb(34,68,104);tool.Click+=(s,e)=>OpenOperations(sec);list.Controls.Add(tool,0,8+i);}
-  list.RowStyles.Add(new RowStyle(SizeType.Percent,100));list.RowStyles.Add(new RowStyle(SizeType.Absolute,24));var foot=DeskStyle.Label("Windows · 0.6.2",DeskStyle.Small);foot.ForeColor=Color.FromArgb(155,180,211);foot.Margin=new Padding(10,3,0,0);list.Controls.Add(foot,0,12);side.Controls.Add(list);return side;
+  for(int i=0;i<6;i++){int ix=i;AutoRow(list);var b=new Button{Dock=DockStyle.Top,AutoSize=true,MinimumSize=new Size(0,40),Text=titles[i],TextAlign=ContentAlignment.MiddleLeft,FlatStyle=FlatStyle.Flat,ForeColor=Color.FromArgb(219,233,249),BackColor=DeskStyle.Navy,Margin=new Padding(1,2,1,2),Padding=new Padding(9,0,0,0),UseVisualStyleBackColor=false,AccessibleName=titles[i]};b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Color.FromArgb(34,68,104);b.Click+=async(s,e)=>{ShowPage(ix);await LoadPage();};nav[i]=b;list.Controls.Add(b,0,i+1);}
+  AutoRow(list);var apps=DeskStyle.Label("运维工具",DeskStyle.Small);apps.ForeColor=Color.FromArgb(155,180,211);apps.Margin=new Padding(10,9,0,0);list.Controls.Add(apps,0,7);
+  string[] sections={"analysis","notice","model"},names={"AI 分析任务","邮件 / 飞书","模型连接"};for(int i=0;i<3;i++){string sec=sections[i];AutoRow(list);var tool=new Button{Dock=DockStyle.Top,AutoSize=true,MinimumSize=new Size(0,38),Text=names[i],TextAlign=ContentAlignment.MiddleLeft,FlatStyle=FlatStyle.Flat,ForeColor=Color.FromArgb(219,233,249),BackColor=DeskStyle.Navy,Margin=new Padding(1,1,1,1),Padding=new Padding(9,0,0,0),UseVisualStyleBackColor=false};tool.FlatAppearance.BorderSize=0;tool.FlatAppearance.MouseOverBackColor=Color.FromArgb(34,68,104);tool.Click+=(s,e)=>OpenOperations(sec);list.Controls.Add(tool,0,8+i);}
+  AutoRow(list);var foot=DeskStyle.Label("Windows "+typeof(DesktopForm).Assembly.GetName().Version.ToString(3),DeskStyle.Small);foot.ForeColor=Color.FromArgb(155,180,211);foot.Margin=new Padding(10,3,0,0);list.Controls.Add(foot,0,11);side.Controls.Add(list);return side;
  }
  void OpenOperations(string section,string day=null){if(!engine.Running){Say("工作区尚未就绪。",true);return;}using(var dialog=new OperationsDialog(engine,day,section)){dialog.ShowDialog(this);}}
  static int Risk(string state){switch(state){case "critical":return 0;case "warning":return 1;case "unknown":case "stale":case "partial":return 2;case "waiting":case "untested":return 3;case "ok":return 4;default:return 5;}}
  static Panel View(Control bar,Control body,Control caption=null){
   var p=new Panel{BackColor=DeskStyle.Surface};var l=LayoutGrid(caption==null?2:3);
-  l.RowStyles.Add(new RowStyle(SizeType.Absolute,45));if(caption!=null)l.RowStyles.Add(new RowStyle(SizeType.Absolute,34));l.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+  AutoRow(l);if(caption!=null){AutoRow(l);if(caption is Label)WrapLabel((Label)caption);}FillRow(l);
   l.Controls.Add(bar);if(caption!=null)l.Controls.Add(caption);l.Controls.Add(body);p.Controls.Add(l);return p;
  }
  Panel Home(){
-  var p=new Panel();var l=LayoutGrid(3);l.RowStyles.Add(new RowStyle(SizeType.Absolute,88));l.RowStyles.Add(new RowStyle(SizeType.Absolute,46));l.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-  var cards=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1};string[] names={"已登记资产","最新正常","活跃告警","待检／未知"};
-  for(int i=0;i<4;i++){cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));var card=LayoutGrid(2);card.BackColor=Color.White;card.Padding=new Padding(15,9,8,5);card.Margin=new Padding(0,0,i==3?0:10,3);card.RowStyles.Add(new RowStyle(SizeType.Absolute,27));card.RowStyles.Add(new RowStyle(SizeType.Percent,100));var label=DeskStyle.Label(names[i],DeskStyle.Small);label.ForeColor=DeskStyle.Sub;card.Controls.Add(label);kpis[i]=DeskStyle.Label("—",DeskStyle.Title);kpis[i].ForeColor=i==1?DeskStyle.Green:i==2?DeskStyle.Red:DeskStyle.Ink;card.Controls.Add(kpis[i]);cards.Controls.Add(card);}
-  var headline=DeskStyle.Bar();headline.Controls.Add(DeskStyle.Inline("风险优先"));homeContext.Margin=new Padding(8,10,8,0);homeContext.ForeColor=DeskStyle.Sub;headline.Controls.Add(homeContext);var all=DeskStyle.Button("服务器资产");all.Click+=async(s,e)=>{ShowPage(1);await LoadPage();};headline.Controls.Add(all);var daily=DeskStyle.Button("巡检日报");daily.Click+=async(s,e)=>{ShowPage(4);await LoadPage();};headline.Controls.Add(daily);l.Controls.Add(cards);l.Controls.Add(headline);var area=new Panel{Dock=DockStyle.Fill};area.Controls.Add(overview);area.Controls.Add(empty);empty.BringToFront();l.Controls.Add(area);p.Controls.Add(l);
-  var first=DeskStyle.Label("还没有服务器",DeskStyle.Section);first.Location=new Point(24,21);
-  var note=DeskStyle.Label("录入授权目标 → 验证连接 → 启用并开始巡检。",DeskStyle.Body);note.ForeColor=DeskStyle.Sub;note.Location=new Point(24,62);
-  var firstAdd=DeskStyle.Button("录入服务器",true);firstAdd.SetBounds(24,111,130,36);firstAdd.Click+=(s,e)=>{ShowPage(1);add.PerformClick();};
-  var listImport=DeskStyle.Button("导入 CSV…");listImport.SetBounds(165,111,130,36);listImport.Click+=(s,e)=>{ShowPage(1);import.PerformClick();};empty.Controls.AddRange(new Control[]{first,note,firstAdd,listImport});overview.CellDoubleClick+=async(s,e)=>{if(e.RowIndex>=0)await OpenTarget(overview.Rows[e.RowIndex].Tag as string);};return p;
+  var p=new Panel();var l=LayoutGrid(3);AutoRow(l);AutoRow(l);FillRow(l);
+  var cards=new KpiPanel(96);string[] names={"已登记资产","最新正常","活跃告警","待检／未知"};
+  for(int i=0;i<4;i++){cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));var card=LayoutGrid(2);card.BackColor=Color.White;card.Padding=new Padding(15,9,8,5);card.Margin=new Padding(0,0,i==3?0:10,3);AutoRow(card);AutoRow(card);var label=DeskStyle.Label(names[i],DeskStyle.Small);label.ForeColor=DeskStyle.Sub;card.Controls.Add(label);kpis[i]=DeskStyle.Label("—",DeskStyle.Title);kpis[i].ForeColor=i==1?DeskStyle.Green:i==2?DeskStyle.Red:DeskStyle.Ink;card.Controls.Add(kpis[i]);cards.Controls.Add(card);}
+  var headline=MainBar();headline.Controls.Add(DeskStyle.Inline("风险优先"));homeContext.Margin=new Padding(8,10,8,0);homeContext.ForeColor=DeskStyle.Sub;headline.Controls.Add(homeContext);var all=DeskStyle.Button("服务器资产");all.Click+=async(s,e)=>{ShowPage(1);await LoadPage();};headline.Controls.Add(all);var daily=DeskStyle.Button("巡检日报");daily.Click+=async(s,e)=>{ShowPage(4);await LoadPage();};headline.Controls.Add(daily);l.Controls.Add(cards);l.Controls.Add(headline);var area=new Panel{Dock=DockStyle.Fill};area.Controls.Add(overview);area.Controls.Add(empty);empty.BringToFront();l.Controls.Add(area);p.Controls.Add(l);
+  var emptyLayout=LayoutGrid(3);emptyLayout.Dock=DockStyle.Top;emptyLayout.AutoSize=true;emptyLayout.AutoSizeMode=AutoSizeMode.GrowAndShrink;AutoRow(emptyLayout);AutoRow(emptyLayout);AutoRow(emptyLayout);var first=DeskStyle.Label("还没有服务器",DeskStyle.Section);first.Name="EmptyTitle";first.Margin=new Padding(0,6,0,10);WrapLabel(first);
+  var note=DeskStyle.Label("录入授权目标 → 验证连接 → 启用并开始巡检。",DeskStyle.Body);note.ForeColor=DeskStyle.Sub;note.Margin=new Padding(0,0,0,12);WrapLabel(note);
+  var firstAdd=DeskStyle.Button("录入服务器",true);firstAdd.Name="EmptyAdd";firstAdd.Click+=(s,e)=>{ShowPage(1);add.PerformClick();};
+  var listImport=DeskStyle.Button("导入 CSV…");listImport.Name="EmptyImport";listImport.Click+=(s,e)=>{ShowPage(1);import.PerformClick();};var cta=MainBar();cta.Controls.AddRange(new Control[]{firstAdd,listImport});emptyLayout.Controls.Add(first,0,0);emptyLayout.Controls.Add(note,0,1);emptyLayout.Controls.Add(cta,0,2);empty.Controls.Add(emptyLayout);overview.CellDoubleClick+=async(s,e)=>{if(e.RowIndex>=0)await OpenTarget(overview.Rows[e.RowIndex].Tag as string);};return p;
  }
  Panel Inventory(){
-  var b=DeskStyle.Bar();group.Items.Add("所有分组");group.SelectedIndex=0;b.Controls.AddRange(new Control[]{DeskStyle.Inline("分组"),group,filter,add,import,probe,toggle});
+  var b=MainBar();group.Items.Add("所有分组");group.SelectedIndex=0;b.Controls.AddRange(new Control[]{DeskStyle.Inline("分组"),group,filter,add,import,probe,toggle});
   group.SelectedIndexChanged+=(s,e)=>RenderInventory();filter.TextChanged+=(s,e)=>RenderInventory();
   assets.SelectionChanged+=(s,e)=>{if(!settling)ControlsState();};assets.CellDoubleClick+=async(s,e)=>{if(e.RowIndex>=0)await OpenTarget(assets.Rows[e.RowIndex].Tag as string);};
   add.Click+=async(s,e)=>{using(var dialog=new AssetEditor())if(dialog.ShowDialog(this)==DialogResult.OK)await Preview(DesktopEngine.Data("rows",new[]{dialog.Row}));};
@@ -92,30 +155,30 @@ sealed class DesktopForm : Form {
   return View(b,assets,DeskStyle.Inline("双击资产查看详情。新资产默认暂停，确认授权后再启用。"));
  }
  Panel Details(){
-  var b=DeskStyle.Bar();range.Items.AddRange(new object[]{30,60,120,240});range.SelectedIndex=1;
+  var b=MainBar();range.Items.AddRange(new object[]{30,60,120,240});range.SelectedIndex=1;
   b.Controls.AddRange(new Control[]{DeskStyle.Inline("巡检目标"),target,DeskStyle.Inline("最近采样"),range});
   target.SelectedIndexChanged+=async(s,e)=>{if(!settling&&page==2)await Guard(GetDetail);};range.SelectedIndexChanged+=async(s,e)=>{if(!settling&&page==2)await Guard(GetDetail);};
-  var l=LayoutGrid(2);l.RowStyles.Add(new RowStyle(SizeType.Absolute,187));l.RowStyles.Add(new RowStyle(SizeType.Percent,100));l.Controls.Add(trend);l.Controls.Add(details);return View(b,l,checkInfo);
+  var l=LayoutGrid(2);l.RowStyles.Add(new RowStyle(SizeType.Absolute,187));FillRow(l);l.Controls.Add(trend);l.Controls.Add(details);return View(b,l,checkInfo);
  }
- Panel Alerts(){var b=DeskStyle.Bar();var button=DeskStyle.Button("导出 CSV…");var ack=DeskStyle.Button("确认处理");alarmView.Items.AddRange(new object[]{"待处理／当前","全部历史"});alarmView.SelectedIndex=0;alarmView.SelectedIndexChanged+=async(s,e)=>await Guard(GetAlerts);button.Click+=async(s,e)=>await Save("/api/events.csv","巡检告警.csv");ack.Click+=async(s,e)=>await Acknowledge();b.Controls.AddRange(new Control[]{alarmView,ack,button});return View(b,alerts,DeskStyle.Inline("确认只是记录已知悉，系统仍会监控异常并记录恢复。"));}
+ Panel Alerts(){var b=MainBar();var button=DeskStyle.Button("导出 CSV…");var ack=DeskStyle.Button("确认处理");alarmView.Items.AddRange(new object[]{"待处理／当前","全部历史"});alarmView.SelectedIndex=0;alarmView.SelectedIndexChanged+=async(s,e)=>await Guard(GetAlerts);button.Click+=async(s,e)=>await Save("/api/events.csv","巡检告警.csv");ack.Click+=async(s,e)=>await Acknowledge();b.Controls.AddRange(new Control[]{alarmView,ack,button});return View(b,alerts,DeskStyle.Inline("确认只是记录已知悉，系统仍会监控异常并记录恢复。"));}
  Panel Reports(){
-  var b=DeskStyle.Bar();reportFilter.Items.AddRange(new object[]{"全部资产","严重 / 预警","采集缺口"});reportFilter.SelectedIndex=0;reportFilter.SelectedIndexChanged+=(s,e)=>RenderReport();
+  var b=MainBar();reportFilter.Items.AddRange(new object[]{"全部资产","严重 / 预警","采集缺口"});reportFilter.SelectedIndex=0;reportFilter.SelectedIndexChanged+=(s,e)=>RenderReport();
   b.Controls.AddRange(new Control[]{DeskStyle.Inline("日期"),date,reportFilter,reportOpen,reportAi});
-  var exports=DeskStyle.Bar();exports.Controls.AddRange(new Control[]{export,reportTxt,print,reportInfo});reportInfo.Margin=new Padding(5,10,0,0);
+  var exports=MainBar();exports.Controls.AddRange(new Control[]{export,reportTxt,print,reportInfo});reportInfo.Margin=new Padding(5,10,0,0);
   date.SelectedIndexChanged+=async(s,e)=>{if(!settling&&page==4)await Guard(GetReport);};
   export.Click+=async(s,e)=>{if(date.SelectedItem!=null){var d=(string)date.SelectedItem;await Save("/api/report.csv?date="+Uri.EscapeDataString(d),"巡检日报-"+d+".csv");}};
   reportAi.Click+=(s,e)=>OpenOperations("analysis",date.SelectedItem as string);
   reportOpen.Click+=(s,e)=>PreviewReport();
   reportTxt.Click+=async(s,e)=>{if(date.SelectedItem!=null)await Save("/api/report.txt?date="+Uri.EscapeDataString((string)date.SelectedItem),"巡检日报-"+date.SelectedItem+".txt","TXT 文件 (*.txt)|*.txt","txt");};
   print.Click+=(s,e)=>PrintReport();
-  var panel=new Panel();var body=LayoutGrid(5);body.RowStyles.Add(new RowStyle(SizeType.Absolute,44));body.RowStyles.Add(new RowStyle(SizeType.Absolute,43));body.RowStyles.Add(new RowStyle(SizeType.Absolute,76));body.RowStyles.Add(new RowStyle(SizeType.Percent,100));body.RowStyles.Add(new RowStyle(SizeType.Absolute,59));
-  var cards=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1};string[] labels={"归档资产","严重 / 预警","存在采集缺口","无采样"};
-  for(int i=0;i<4;i++){cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));var card=LayoutGrid(2);card.BackColor=Color.White;card.Padding=new Padding(11,6,0,0);card.Margin=new Padding(0,0,i==3?0:8,5);card.RowStyles.Add(new RowStyle(SizeType.Absolute,23));card.RowStyles.Add(new RowStyle(SizeType.Percent,100));var title=DeskStyle.Label(labels[i],DeskStyle.Small);title.ForeColor=DeskStyle.Sub;card.Controls.Add(title);reportKpis[i]=DeskStyle.Label("—",DeskStyle.Section);reportKpis[i].ForeColor=i==1?DeskStyle.Red:DeskStyle.Ink;card.Controls.Add(reportKpis[i]);cards.Controls.Add(card);}
-  reportDetail.Dock=DockStyle.Fill;reportDetail.AutoSize=false;reportDetail.Padding=new Padding(9,5,8,1);reportDetail.BackColor=Color.White;reportDetail.ForeColor=DeskStyle.Sub;
+  var panel=new Panel();var body=LayoutGrid(5);AutoRow(body);AutoRow(body);AutoRow(body);FillRow(body);AutoRow(body);
+  var cards=new KpiPanel(96);string[] labels={"归档资产","严重 / 预警","存在采集缺口","无采样"};
+  for(int i=0;i<4;i++){cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));var card=LayoutGrid(2);card.BackColor=Color.White;card.Padding=new Padding(11,6,0,0);card.Margin=new Padding(0,0,i==3?0:8,5);AutoRow(card);AutoRow(card);var title=DeskStyle.Label(labels[i],DeskStyle.Small);title.ForeColor=DeskStyle.Sub;card.Controls.Add(title);reportKpis[i]=DeskStyle.Label("—",DeskStyle.Section);reportKpis[i].ForeColor=i==1?DeskStyle.Red:DeskStyle.Ink;card.Controls.Add(reportKpis[i]);cards.Controls.Add(card);}
+  WrapLabel(reportDetail);reportDetail.Padding=new Padding(9,5,8,1);reportDetail.BackColor=Color.White;reportDetail.ForeColor=DeskStyle.Sub;
   reports.SelectionChanged+=(s,e)=>RefreshReportDetail();
   body.Controls.Add(b);body.Controls.Add(exports);body.Controls.Add(cards);body.Controls.Add(reports);body.Controls.Add(reportDetail);panel.Controls.Add(body);return panel;
  }
- Panel Audit(){var b=DeskStyle.Bar();b.Controls.Add(DeskStyle.Inline("资产录入、启停和手动巡检都保留本地操作记录。"));return View(b,audit);}
+ Panel Audit(){var b=MainBar();b.Controls.Add(DeskStyle.Inline("资产录入、启停和手动巡检都保留本地操作记录。"));return View(b,audit);}
  async Task Start(){
   if(changing||closing||engine.Running)return;changing=true;revision++;session++;fetching=false;timer.Stop();ControlsState();Say("正在打开工作区…");
   try{await engine.Start();await Reload();}catch(Exception e){mode.Text="未运行";Say(e.Message,true);}
@@ -182,7 +245,7 @@ sealed class DesktopForm : Form {
   bool ready=!changing&&engine.Running&&!closing;var own=Record(Key(assets));
   bool hasActive=records.Any(r=>Y(r,"enabled"));schedule.Text=Y(last,"scheduleOn")?"停止定时巡检":"开始定时巡检";schedule.Enabled=ready&&manage&&(hasActive||Y(last,"scheduleOn"));scan.Enabled=ready&&manage&&hasActive&&!Y(last,"active");refresh.Enabled=!changing&&!closing;add.Enabled=import.Enabled=ready&&manage;probe.Enabled=ready&&manage&&own!=null&&!Y(last,"active");toggle.Enabled=ready&&manage&&own!=null&&Y(own,"editable");export.Enabled=print.Enabled=reportTxt.Enabled=reportOpen.Enabled=reportAi.Enabled=ready&&date.SelectedItem!=null&&reportRows.Length>0;
  }
- void ShowPage(int ix){page=ix;revision++;header.Text=titles[ix];sub.Text=descriptions[ix];for(int i=0;i<6;i++){pages[i].Visible=i==ix;nav[i].BackColor=i==ix?Color.FromArgb(38,79,122):DeskStyle.Navy;}pages[ix].BringToFront();}
+ void ShowPage(int ix){page=ix;revision++;header.Text=titles[ix];sub.Text=descriptions[ix];for(int i=0;i<6;i++){pages[i].Visible=i==ix;nav[i].BackColor=i==ix?Color.FromArgb(38,79,122):DeskStyle.Navy;}pages[ix].BringToFront();host.AutoScrollPosition=Point.Empty;ResizePage();}
  async Task LoadPage(){if(!engine.Running)return;await Guard(async()=>{switch(page){case 2:await GetDetail();break;case 3:await GetAlerts();break;case 4:await GetDates();break;case 5:await GetAudit();break;}});}
  async Task OpenTarget(string id){
   if(id==null)return;settling=true;for(int i=0;i<target.Items.Count;i++)if(((Target)target.Items[i]).Id==id){target.SelectedIndex=i;break;}settling=false;ShowPage(2);await LoadPage();
@@ -206,8 +269,8 @@ sealed class DesktopForm : Form {
  async Task Acknowledge(){
   if(alarmView.SelectedIndex!=0||alerts.CurrentRow==null||!engine.Running){Say("请从当前告警中选一条。");return;}
   var alarm=M(alerts.CurrentRow.Tag);long id=Convert.ToInt64(A(alarm,"id"));if(id<1)return;
-  using(var d=new Form{Text="确认当前告警",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(500,177),BackColor=DeskStyle.Surface,Font=DeskStyle.Body}){
-   var label=DeskStyle.Label("填写处理人或排查进展（不关闭告警）");label.Location=new Point(21,22);var note=DeskStyle.Input("确认备注",450);note.Text=T(alarm,"ackNote");note.MaxLength=240;note.Location=new Point(21,63);var ok=DeskStyle.Button("保存备注",true);ok.Location=new Point(240,112);ok.DialogResult=DialogResult.OK;var no=DeskStyle.Button("取消");no.Location=new Point(365,112);no.DialogResult=DialogResult.Cancel;d.Controls.AddRange(new Control[]{label,note,ok,no});d.AcceptButton=ok;d.CancelButton=no;if(d.ShowDialog(this)!=DialogResult.OK)return;
+  using(var d=new Form{Text="确认当前告警",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(500,220),BackColor=DeskStyle.Surface,Font=DeskStyle.Body}){ConfigureDialog(d,new Size(350,170));
+   var label=DeskStyle.Label("填写处理人或排查进展（不关闭告警）");WrapLabel(label);var note=DeskStyle.Input("确认备注",450);note.Text=T(alarm,"ackNote");note.MaxLength=240;note.Dock=DockStyle.Top;var ok=DeskStyle.Button("保存备注",true);ok.DialogResult=DialogResult.OK;var no=DeskStyle.Button("取消");no.DialogResult=DialogResult.Cancel;var l=LayoutGrid(3);l.Padding=new Padding(16);AutoRow(l);AutoRow(l);FillRow(l);var bar=MainBar();bar.Controls.AddRange(new Control[]{ok,no});l.Controls.Add(label);l.Controls.Add(note);l.Controls.Add(bar);d.Controls.Add(l);d.AcceptButton=ok;d.CancelButton=no;d.ResumeLayout(true);if(d.ShowDialog(this)!=DialogResult.OK)return;
    await Guard(async()=>{await engine.Post("/api/alert/ack",DesktopEngine.Data("id",id,"note",note.Text.Trim()));await GetAlerts();Say("确认已保存，后续状态仍会继续更新。");});
   }
  }
@@ -247,10 +310,10 @@ sealed class DesktopForm : Form {
  string ReportText(){string t=T(reportTemplate,"text");if(!String.IsNullOrWhiteSpace(t))return t.Replace("\r\n","\n").Replace("\n","\r\n");return "巡航 · 巡检日报 "+date.SelectedItem+"\r\n"+String.Join("\r\n",reportRows.Select(x=>T(x,"name")+" | "+DeskStyle.Level(T(x,"status"))+" | 采样 "+T(x,"checks","—")+" | 缺口 "+T(x,"unavailable","—")));}
  void PreviewReport(){
   if(reportRows.Length==0)return;
-  using(var d=new Form{Text="巡检日报 · 完整预览",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(880,650),MinimumSize=new Size(650,460),BackColor=DeskStyle.Surface,Font=DeskStyle.Body}){
-   var layout=LayoutGrid(3);layout.Padding=new Padding(15);layout.RowStyles.Add(new RowStyle(SizeType.Absolute,34));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,46));
+  using(var d=new Form{Text="巡检日报 · 完整预览",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(880,650),BackColor=DeskStyle.Surface,Font=DeskStyle.Body}){ConfigureDialog(d,new Size(420,300));
+   var layout=LayoutGrid(3);layout.Padding=new Padding(15);AutoRow(layout);FillRow(layout);AutoRow(layout);
    layout.Controls.Add(DeskStyle.Label("归档报告 · "+date.SelectedItem,DeskStyle.Section));var preview=new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BackColor=Color.White,Text=ReportText(),Font=DeskStyle.Body};layout.Controls.Add(preview);
-   var bar=DeskStyle.Bar();var printPreview=DeskStyle.Button("打印 / PDF",true);printPreview.Click+=(s,e)=>PrintReport();var close=DeskStyle.Button("关闭");close.DialogResult=DialogResult.OK;bar.Controls.AddRange(new Control[]{printPreview,close});layout.Controls.Add(bar);d.Controls.Add(layout);d.ShowDialog(this);
+   var bar=MainBar();var printPreview=DeskStyle.Button("打印 / PDF",true);printPreview.Click+=(s,e)=>PrintReport();var close=DeskStyle.Button("关闭");close.DialogResult=DialogResult.OK;bar.Controls.AddRange(new Control[]{printPreview,close});layout.Controls.Add(bar);d.Controls.Add(layout);d.ResumeLayout(true);d.ShowDialog(this);
   }
  }
  async Task GetAudit(){
@@ -261,11 +324,11 @@ sealed class DesktopForm : Form {
  async Task Preview(object request){
   await Guard(async()=>{
    var entries=S(A(M(await engine.Post("/api/inventory/preview",request)),"rows"));if(entries.Length==0)throw new InvalidOperationException("没有可导入的资产。");
-   using(var form=new Form{Text="核对资产清单",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(730,405),Font=DeskStyle.Body,BackColor=DeskStyle.Surface,MinimizeBox=false}){
-    var l=LayoutGrid(3);l.Padding=new Padding(16);l.RowStyles.Add(new RowStyle(SizeType.Absolute,36));l.RowStyles.Add(new RowStyle(SizeType.Percent,100));l.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+   using(var form=new Form{Text="核对资产清单",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(730,405),Font=DeskStyle.Body,BackColor=DeskStyle.Surface,MinimizeBox=false}){ConfigureDialog(form,new Size(420,300));
+    var l=LayoutGrid(3);l.Padding=new Padding(16);AutoRow(l);FillRow(l);AutoRow(l);
     l.Controls.Add(DeskStyle.Label("核对 "+entries.Length+" 条资产。保存后仍处于暂停状态。"));
     var g=DeskStyle.Grid("资产 ID","名称","分组","归属","模板");foreach(var item in entries){var r=M(item);g.Rows.Add(T(r,"id"),T(r,"name"),T(r,"group"),T(r,"owner"),T(r,"profile"));}l.Controls.Add(g);
-    var bar=DeskStyle.Bar();var ok=DeskStyle.Button("保存为暂停资产",true);ok.DialogResult=DialogResult.OK;var cancel=DeskStyle.Button("取消");cancel.DialogResult=DialogResult.Cancel;form.AcceptButton=ok;form.CancelButton=cancel;bar.Controls.AddRange(new Control[]{ok,cancel});l.Controls.Add(bar);form.Controls.Add(l);
+    var bar=MainBar();var ok=DeskStyle.Button("保存为暂停资产",true);ok.DialogResult=DialogResult.OK;var cancel=DeskStyle.Button("取消");cancel.DialogResult=DialogResult.Cancel;form.AcceptButton=ok;form.CancelButton=cancel;bar.Controls.AddRange(new Control[]{ok,cancel});l.Controls.Add(bar);form.Controls.Add(l);form.ResumeLayout(true);
     if(form.ShowDialog(this)!=DialogResult.OK)return;
    }
    await engine.Post("/api/inventory/import",request);await Reload();Say("已保存 "+entries.Length+" 条暂停资产。");
@@ -306,6 +369,64 @@ sealed class DesktopForm : Form {
   if(permitClose)return;e.Cancel=true;if(closing)return;
   if(engine.Running&&Y(last,"scheduleOn")&&e.CloseReason==CloseReason.UserClosing&&MessageBox.Show(this,"关闭窗口会停止本机正式巡检。继续？","巡航",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
   closing=true;timer.Stop();await engine.Stop();permitClose=true;BeginInvoke(new Action(Close));
+ }
+ static IEnumerable<Control> LayoutDescendants(Control root){
+  foreach(Control child in root.Controls){yield return child;foreach(var nested in LayoutDescendants(child))yield return nested;}
+ }
+ static string LayoutName(Control control){return String.IsNullOrEmpty(control.Name)?control.GetType().Name+"["+control.Text+"]":control.Name+"["+control.Text+"]";}
+ static void VerifyLayoutControl(Control c){
+  if(!c.Visible||c.Parent==null)return;
+  if(c.Width<=0||c.Height<=0)throw new InvalidOperationException("Zero-size visible control: "+LayoutName(c));
+  if(c is Label&&!String.IsNullOrWhiteSpace(c.Text)){
+   var preferred=c.GetPreferredSize(new Size(Math.Max(1,c.Width),0));
+   if(preferred.Height>c.Height+DeskStyle.ScalePixels(3))throw new InvalidOperationException("Clipped label: "+LayoutName(c)+" preferred="+preferred+" actual="+c.Size);
+  }
+  if(c is Button&&!String.IsNullOrWhiteSpace(c.Text)){
+   var measured=TextRenderer.MeasureText(c.Text,c.Font,Size.Empty,TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);
+   if(measured.Width>c.ClientSize.Width-c.Padding.Horizontal+DeskStyle.ScalePixels(3)||measured.Height>c.ClientSize.Height-c.Padding.Vertical+DeskStyle.ScalePixels(3))
+    throw new InvalidOperationException("Clipped button: "+LayoutName(c)+" text="+measured+" actual="+c.ClientSize);
+  }
+  if(c is AdaptiveBar){
+   var list=c.Controls.Cast<Control>().Where(x=>x.Visible).ToArray();
+   foreach(var child in list){if(child.Left<0||child.Top<0||child.Right>c.ClientSize.Width+DeskStyle.ScalePixels(2)||child.Bottom>c.ClientSize.Height+DeskStyle.ScalePixels(2))throw new InvalidOperationException("Toolbar child clipped: "+LayoutName(child)+" in "+c.Size+" at "+child.Bounds);}
+   for(int i=0;i<list.Length;i++)for(int j=i+1;j<list.Length;j++)if(Rectangle.Intersect(list[i].Bounds,list[j].Bounds).Width>0&&Rectangle.Intersect(list[i].Bounds,list[j].Bounds).Height>0)throw new InvalidOperationException("Overlapping toolbar controls: "+LayoutName(list[i])+" / "+LayoutName(list[j]));
+  }
+  if(c is KpiPanel){
+   var cards=c.Controls.Cast<Control>().ToArray();
+   foreach(var child in cards){if(child.Right>c.ClientSize.Width+DeskStyle.ScalePixels(2)||child.Bottom>c.ClientSize.Height+DeskStyle.ScalePixels(2))throw new InvalidOperationException("KPI card clipped: "+child.Bounds+" in "+c.Size);}
+   for(int i=0;i<cards.Length;i++)for(int j=i+1;j<cards.Length;j++)if(cards[i].Bounds.IntersectsWith(cards[j].Bounds))throw new InvalidOperationException("KPI cards overlap.");
+  }
+ }
+ internal void VerifyLayout(string output){
+  // Layout-only smoke uses in-memory text; it neither starts the backend nor writes a workspace.
+  if(engine.Running)throw new InvalidOperationException("Layout smoke must not use a running backend.");
+  RenderHome();
+  var values=kpis.Concat(reportKpis).Select(k=>k.Text).ToArray();
+  var allKpis=kpis.Concat(reportKpis).ToArray();string previousDetail=reportDetail.Text;
+  Size original=Size;int previousPage=page;
+  try{
+   for(int i=0;i<allKpis.Length;i++)allKpis[i].Text=(i%4==0?"128":i%4==1?"107":i%4==2?"21":"17");
+   // Synthetic in-memory chart values only; never put them into inventory or SQLite.
+   trend.SetData(new object[]{DesktopEngine.Data("metrics",DesktopEngine.Data("cpu",12.2,"memory",35.8,"latency",110.5,"disks",new object[]{DesktopEngine.Data("used",42.4)})),DesktopEngine.Data("metrics",DesktopEngine.Data("cpu",90.6,"memory",61.5,"latency",650.2,"disks",new object[]{DesktopEngine.Data("used",83.4)}))});
+   reportDetail.Text="CPU 99.5%  |  RAM 88.2%  |  DISK 94.0%  |  HTTP 1250 ms\r\nSampling coverage and maximum intervals remain visible.";
+   var area=Screen.FromControl(this).WorkingArea;
+   var narrow=new Size(Math.Min(area.Width,Math.Max(MinimumSize.Width,DeskStyle.ScalePixels(820))),Math.Min(area.Height,Math.Max(MinimumSize.Height,DeskStyle.ScalePixels(560))));
+   var sizes=new[]{original,narrow};
+   var log=new List<string>();
+   for(int variant=0;variant<sizes.Length;variant++){
+    Size=sizes[variant];
+    for(int ix=0;ix<pages.Length;ix++){
+     ShowPage(ix);PerformLayout();ResizePage();Application.DoEvents();PerformLayout();Refresh();
+     if(!pages[ix].Visible||host.ClientSize.Width<=0||host.ClientSize.Height<=0)throw new InvalidOperationException("Main page unavailable at size "+Size+": "+ix);
+     foreach(Control c in LayoutDescendants(this))VerifyLayoutControl(c);
+     log.Add("PASS page "+ix+" size "+ClientSize+" DPI "+DeskStyle.ScaleFactor.ToString("0.00")+" variant "+variant);
+     if(!String.IsNullOrEmpty(output)){using(var bmp=new Bitmap(Width,Height)){DrawToBitmap(bmp,new Rectangle(0,0,Width,Height));bmp.Save(Path.ChangeExtension(output,".layout-"+variant+"-"+ix+".png"),System.Drawing.Imaging.ImageFormat.Png);}}
+    }
+   }
+   if(!String.IsNullOrEmpty(output))File.WriteAllLines(output,log);
+  }finally{trend.SetData(new object[0]);
+   for(int i=0;i<allKpis.Length;i++)allKpis[i].Text=values[i];reportDetail.Text=previousDetail;Size=original;ShowPage(previousPage);
+  }
  }
  public async Task VerifyNative(string output){
   try{

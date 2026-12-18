@@ -5,7 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 sealed class OperationsDialog : Form {
- readonly DesktopEngine engine;readonly string preferredDate;
+ readonly DesktopEngine engine;readonly string preferredDate;readonly bool layoutOnly;
  IDictionary<string,object> modelSettings=new Dictionary<string,object>();
  readonly Label message=DeskStyle.Label("正在读取运维设置…",DeskStyle.Small),model=DeskStyle.Label("Ollama: 127.0.0.1:11434 / qwen3:4b",DeskStyle.Small),scope=DeskStyle.Label("",DeskStyle.Small);
  readonly Label modelStatus=DeskStyle.Label("尚未检测连接",DeskStyle.Section), jobStatus=DeskStyle.Label("尚未选择任务",DeskStyle.Small), deliveryStatus=DeskStyle.Label("",DeskStyle.Small);
@@ -30,31 +30,52 @@ sealed class OperationsDialog : Form {
  static bool Y(IDictionary<string,object> x,string k){return DesktopEngine.Yes(x,k);}
  static object[] S(object x){return DesktopEngine.Seq(x);}
  static object D(params object[] x){return DesktopEngine.Data(x);}
- public OperationsDialog(DesktopEngine client,string day=null,string section=null){
-  engine=client;preferredDate=day;Text="运维设置 · 通知与本地 AI";StartPosition=FormStartPosition.CenterParent;ClientSize=new Size(1040,730);MinimumSize=new Size(880,655);BackColor=DeskStyle.Surface;Font=DeskStyle.Body;
+ public OperationsDialog(DesktopEngine client,string day=null,string section=null,bool layoutOnly=false){
+  SuspendLayout();AutoScaleDimensions=DeskStyle.DesignDpi;AutoScaleMode=AutoScaleMode.Dpi;engine=client;preferredDate=day;this.layoutOnly=layoutOnly;Text="运维设置 · 通知与本地 AI";StartPosition=FormStartPosition.CenterParent;ClientSize=new Size(1040,730);MinimumSize=new Size(500,360);BackColor=DeskStyle.Surface;Font=DeskStyle.Body;
   var layout=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=2,ColumnCount=1,Padding=new Padding(12)};
-  layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,40));
+  layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,54));
   tabs.TabPages.Add(NoticePage());tabs.TabPages.Add(AnalysisPage());tabs.TabPages.Add(ModelPage());
   tabs.SelectedIndex=section=="model"?2:section=="analysis"||day!=null?1:0;
-  layout.Controls.Add(tabs,0,0);message.Dock=DockStyle.Fill;message.ForeColor=DeskStyle.Sub;layout.Controls.Add(message,0,1);Controls.Add(layout);
-  Shown+=async(s,e)=>await Work(async()=>{await LoadSettings();await LoadModelSettings();await LoadPolicy();await LoadDates();await LoadJobs();Loaded=true;});
-  refresh.Tick+=async(s,e)=>{if(!busy&&!disposed&&tabs.SelectedIndex==1)await Work(LoadJobs,false);};refresh.Start();
+  layout.Controls.Add(tabs,0,0);message.Dock=DockStyle.Fill;message.ForeColor=DeskStyle.Sub;layout.Controls.Add(message,0,1);Controls.Add(layout);Load+=(s,e)=>DeskStyle.FitWindow(this,new Size(500,360));ResumeLayout(true);
+  if(!layoutOnly)Shown+=async(s,e)=>await Work(async()=>{await LoadSettings();await LoadModelSettings();await LoadPolicy();await LoadDates();await LoadJobs();Loaded=true;});
+  refresh.Tick+=async(s,e)=>{if(!busy&&!disposed&&tabs.SelectedIndex==1)await Work(LoadJobs,false);};if(!layoutOnly)refresh.Start();
   FormClosed+=(s,e)=>{disposed=true;refresh.Dispose();};UpdateActions();
  }
  async Task Work(Func<Task> action,bool tell=true){
-  if(busy||disposed)return;busy=true;UpdateActions();if(tell){message.ForeColor=DeskStyle.Sub;message.Text="正在处理，请稍候…";}try{await action();if(tell&&!disposed&&message.ForeColor!=DeskStyle.Gold){message.ForeColor=DeskStyle.Green;message.Text="已更新。";}}catch(Exception ex){if(!disposed){message.ForeColor=DeskStyle.Red;message.Text=ex.Message;}}finally{busy=false;if(!disposed)UpdateActions();}
+  if(layoutOnly||busy||disposed)return;busy=true;UpdateActions();if(tell){message.ForeColor=DeskStyle.Sub;message.Text="正在处理，请稍候…";}try{await action();if(tell&&!disposed&&message.ForeColor!=DeskStyle.Gold){message.ForeColor=DeskStyle.Green;message.Text="已更新。";}}catch(Exception ex){if(!disposed){message.ForeColor=DeskStyle.Red;message.Text=ex.Message;}}finally{busy=false;if(!disposed)UpdateActions();}
  }
  static TextBox ReadOnlyText(){return new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BackColor=Color.White,Font=DeskStyle.Body};}
  static void SetText(TextBox box,string value){if(box.Text!=value)box.Text=value;}
  static TabPage TextPage(string name,Control body){var p=new TabPage(name){BackColor=Color.White,Padding=new Padding(6)};p.Controls.Add(body);return p;}
  static TableLayoutPanel Grid(int rows,int cols=1){return new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=rows,ColumnCount=cols,Padding=new Padding(8)};}
+ // The scroll area is sized only after the Form has performed its one 96-DPI autoscale.
+ // All layout thresholds below are in logical pixels, including at 125–200% Windows scaling.
+ static int Px(int logical,float scale){return Math.Max(1,(int)Math.Round(logical*scale));}
+ static void ScrollContent(Form owner,Control holder,Control body,int minWidth,int minHeight,Func<int,float,int> adapt=null){
+  var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true,BackColor=DeskStyle.Surface};
+  body.Dock=DockStyle.None;body.Anchor=AnchorStyles.Top|AnchorStyles.Left;body.Location=Point.Empty;body.Size=new Size(minWidth,minHeight);
+  scroll.Controls.Add(body);holder.Controls.Add(scroll);
+  bool ready=false,sizing=false;
+  Action fit=()=>{
+   if(!ready||sizing||scroll.IsDisposed||scroll.ClientSize.Width<1||scroll.ClientSize.Height<1)return;
+   sizing=true;try{
+    float dpi=DeskStyle.ScaleFactor;int width=Math.Max(Px(minWidth,dpi),scroll.ClientSize.Width-SystemInformation.VerticalScrollBarWidth-2);
+    int height=Px(adapt==null?minHeight:adapt(width,dpi),dpi);
+    height=Math.Max(height,scroll.ClientSize.Height-2);
+    body.Size=new Size(width,height);scroll.AutoScrollMinSize=new Size(width,height);
+   }finally{sizing=false;}
+  };
+  scroll.Resize+=(s,e)=>fit();scroll.VisibleChanged+=(s,e)=>fit();
+  owner.Load+=(s,e)=>{ready=true;fit();};
+ }
+ static FlowLayoutPanel WrapBar(){return new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,AutoScroll=false,Margin=new Padding(0,2,0,2),Padding=new Padding(0,3,0,0)};}
  static void Row(TableLayoutPanel table,int i,string label,Control value){
-  table.RowStyles.Add(new RowStyle(SizeType.Absolute,38));var l=DeskStyle.Label(label);l.Anchor=AnchorStyles.Left;table.Controls.Add(l,0,i);value.Dock=DockStyle.Fill;table.Controls.Add(value,1,i);
+  table.RowStyles.Add(new RowStyle(SizeType.Absolute,48));var l=DeskStyle.Label(label);l.Anchor=AnchorStyles.Left;table.Controls.Add(l,0,i);value.Dock=DockStyle.Fill;value.Margin=new Padding(3,6,3,3);table.Controls.Add(value,1,i);
  }
  static Button Btn(string text,Func<Task> action,bool primary=false){var b=DeskStyle.Button(text,primary);b.Click+=async(s,e)=>await action();return b;}
  TabPage NoticePage(){
   var page=new TabPage("通知渠道"){BackColor=DeskStyle.Surface};
-  var columns=Grid(1,2);columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,54));columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,46));
+  var columns=new Panel{BackColor=DeskStyle.Surface};
   var left=new GroupBox{Dock=DockStyle.Fill,Text="邮箱 SMTP（隐式 TLS）",Padding=new Padding(12)};
   var right=new GroupBox{Dock=DockStyle.Fill,Text="飞书签名机器人",Padding=new Padding(12)};
   var l=Grid(11,2);l.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,122));l.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -62,19 +83,28 @@ sealed class OperationsDialog : Form {
   Row(l,0,"SMTP 主机",host);Row(l,1,"端口（465）",port);Row(l,2,"发件人",from);Row(l,3,"收件人",to);Row(l,4,"用户",user);Row(l,5,"授权码 / 密码",password);
   user.UseSystemPasswordChar=true;password.UseSystemPasswordChar=true;webhook.UseSystemPasswordChar=true;sign.UseSystemPasswordChar=true;
   Row(l,6,"状态",mailEnabled);Row(l,7,"凭据",mailMask);
-  var lb=DeskStyle.Bar();lb.Controls.AddRange(new Control[]{Btn("保存邮箱",()=>SaveChannel("email"),true),Btn("测试邮件",()=>TestChannel("email")),Btn("清除凭据",()=>ClearChannel("email"))});
-  l.Controls.Add(lb,0,8);l.SetColumnSpan(lb,2);l.RowStyles.Add(new RowStyle(SizeType.Absolute,55));
-  var lh=DeskStyle.Label("仅支持证书验证的 SMTP TLS。空白凭据保留原值。\r\n启用后只推送新产生的告警变更。",DeskStyle.Small);lh.MaximumSize=new Size(420,0);l.Controls.Add(lh,0,9);l.SetColumnSpan(lh,2);
+  var lb=WrapBar();lb.Controls.AddRange(new Control[]{Btn("保存邮箱",()=>SaveChannel("email"),true),Btn("测试邮件",()=>TestChannel("email")),Btn("清除凭据",()=>ClearChannel("email"))});
+  l.Controls.Add(lb,0,8);l.SetColumnSpan(lb,2);l.RowStyles.Add(new RowStyle(SizeType.Absolute,96));
+  var lh=DeskStyle.Label("仅支持证书验证的 SMTP TLS。空白凭据保留原值。\r\n启用后只推送新产生的告警变更。",DeskStyle.Small);lh.Dock=DockStyle.Fill;l.Controls.Add(lh,0,9);l.SetColumnSpan(lh,2);
   Row(r,0,"Webhook",webhook);Row(r,1,"签名密钥",sign);Row(r,2,"状态",feishuEnabled);Row(r,3,"凭据",feishuMask);
-  var rb=DeskStyle.Bar();rb.Controls.AddRange(new Control[]{Btn("保存飞书",()=>SaveChannel("feishu"),true),Btn("测试飞书",()=>TestChannel("feishu")),Btn("清除凭据",()=>ClearChannel("feishu"))});
-  r.Controls.Add(rb,0,4);r.SetColumnSpan(rb,2);r.RowStyles.Add(new RowStyle(SizeType.Absolute,55));
-  var rh=DeskStyle.Label("请输入官方飞书自定义机器人地址及签名。空白保留原值。\r\n测试按钮将向已保存的目的地实际发送测试消息。",DeskStyle.Small);rh.MaximumSize=new Size(345,0);r.Controls.Add(rh,0,5);r.SetColumnSpan(rh,2);
-  left.Controls.Add(l);right.Controls.Add(r);columns.Controls.Add(left,0,0);columns.Controls.Add(right,1,0);page.Controls.Add(columns);return page;
+  var rb=WrapBar();rb.Controls.AddRange(new Control[]{Btn("保存飞书",()=>SaveChannel("feishu"),true),Btn("测试飞书",()=>TestChannel("feishu")),Btn("清除凭据",()=>ClearChannel("feishu"))});
+  r.Controls.Add(rb,0,4);r.SetColumnSpan(rb,2);r.RowStyles.Add(new RowStyle(SizeType.Absolute,96));
+  var rh=DeskStyle.Label("请输入官方飞书自定义机器人地址及签名。空白保留原值。\r\n测试按钮将向已保存的目的地实际发送测试消息。",DeskStyle.Small);rh.Dock=DockStyle.Fill;r.Controls.Add(rh,0,5);r.SetColumnSpan(rh,2);
+  left.Controls.Add(l);right.Controls.Add(r);columns.Controls.Add(left);columns.Controls.Add(right);
+  left.Dock=right.Dock=DockStyle.None;
+  ScrollContent(this,page,columns,520,620,(w,dpi)=>{
+   int gap=Px(8,dpi),available=w-3*gap;bool two=w>=Px(940,dpi);
+   int leftW=two?(int)(available*.53):w-2*gap;int rightW=two?available-leftW:leftW;
+   int leftH=Px(610,dpi),rightH=Px(400,dpi);
+   left.Bounds=new Rectangle(gap,gap,leftW,leftH);
+   right.Bounds=new Rectangle(two?gap+leftW+gap:gap,two?gap:gap+leftH+gap,rightW,two?leftH:rightH);
+   return two?628:1034;
+  });return page;
  }
  TabPage AnalysisPage(){
   var page=new TabPage("固定范围 / AI 任务"){BackColor=DeskStyle.Surface};
-  var l=Grid(6);l.RowStyles.Add(new RowStyle(SizeType.Absolute,48));l.RowStyles.Add(new RowStyle(SizeType.Percent,36));l.RowStyles.Add(new RowStyle(SizeType.Absolute,48));l.RowStyles.Add(new RowStyle(SizeType.Absolute,23));l.RowStyles.Add(new RowStyle(SizeType.Absolute,32));l.RowStyles.Add(new RowStyle(SizeType.Percent,64));
-  var filter=DeskStyle.Bar();createJob=Btn("创建分析",()=>StartJob(),true);
+  var l=Grid(7);l.RowStyles.Add(new RowStyle(SizeType.Absolute,92));l.RowStyles.Add(new RowStyle(SizeType.Percent,42));l.RowStyles.Add(new RowStyle(SizeType.Absolute,96));l.RowStyles.Add(new RowStyle(SizeType.Absolute,30));l.RowStyles.Add(new RowStyle(SizeType.Absolute,34));l.RowStyles.Add(new RowStyle(SizeType.Absolute,46));l.RowStyles.Add(new RowStyle(SizeType.Percent,58));
+  var filter=WrapBar();createJob=Btn("创建分析",()=>StartJob(),true);
   filter.Controls.AddRange(new Control[]{DeskStyle.Inline("固定日报"),dates,Btn("全选",()=>Work(()=>{for(int i=0;i<targets.Items.Count;i++)targets.SetItemChecked(i,true);return Task.FromResult(0);},false)),createJob,scope});
   dates.SelectedIndexChanged+=async(s,e)=>{if(!settling&&!busy)await Work(LoadTargets,false);};
   targets.ItemCheck+=(s,e)=>{if(IsHandleCreated&&!disposed)BeginInvoke(new Action(UpdateActions));};
@@ -82,24 +112,29 @@ sealed class OperationsDialog : Form {
   var rangeBox=new GroupBox{Text="本次分析范围（固定快照）",Dock=DockStyle.Fill,Padding=new Padding(8)};rangeBox.Controls.Add(targets);
   var jobBox=new GroupBox{Text="任务历史（选择后查看详情）",Dock=DockStyle.Fill,Padding=new Padding(8)};jobBox.Controls.Add(jobs);split.Controls.Add(rangeBox,0,0);split.Controls.Add(jobBox,1,0);
   jobs.SelectionChanged+=async(s,e)=>{if(!settling&&!busy)await Work(LoadJob,false);};
-  var ops=DeskStyle.Bar();resumeJob=Btn("断点续跑",()=>Resume(),true);mailJob=Btn("发邮箱",()=>Send("email"));feishuJob=Btn("发飞书",()=>Send("feishu"));
-  ops.Controls.AddRange(new Control[]{Btn("刷新任务",()=>Work(LoadJobs,false)),resumeJob,mailJob,feishuJob,jobStatus});
-  var progressRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};progressRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));progressRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,240));progressRow.Controls.Add(progress,0,0);deliveryStatus.ForeColor=DeskStyle.Sub;deliveryStatus.Dock=DockStyle.Fill;progressRow.Controls.Add(deliveryStatus,1,0);
-  var note=DeskStyle.Label("先看确定性事实；AI 建议不影响告警。发送前可查看投递预览。",DeskStyle.Small);note.ForeColor=DeskStyle.Sub;note.Margin=new Padding(3,8,0,0);
+  var ops=WrapBar();resumeJob=Btn("断点续跑",()=>Resume(),true);mailJob=Btn("发邮箱",()=>Send("email"));feishuJob=Btn("发飞书",()=>Send("feishu"));
+  ops.Controls.AddRange(new Control[]{Btn("刷新任务",()=>Work(LoadJobs,false)),resumeJob,mailJob,feishuJob});
+  var progressRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};progressRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));progressRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));progressRow.Controls.Add(progress,0,0);deliveryStatus.ForeColor=DeskStyle.Sub;deliveryStatus.Dock=DockStyle.Fill;progressRow.Controls.Add(deliveryStatus,1,0);jobStatus.Dock=DockStyle.Fill;
+  var note=DeskStyle.Label("先看确定性事实；AI 建议不影响告警。发送前可查看投递预览。",DeskStyle.Small);note.Dock=DockStyle.Fill;note.ForeColor=DeskStyle.Sub;note.Margin=new Padding(3,8,0,0);
   resultTabs.TabPages.Add(TextPage("巡检事实",facts));resultTabs.TabPages.Add(TextPage("AI 建议",summary));resultTabs.TabPages.Add(TextPage("投递预览",deliveryPreview));
-  l.Controls.Add(filter,0,0);l.Controls.Add(split,0,1);l.Controls.Add(ops,0,2);l.Controls.Add(progressRow,0,3);l.Controls.Add(note,0,4);l.Controls.Add(resultTabs,0,5);page.Controls.Add(l);return page;
+  l.Controls.Add(filter,0,0);l.Controls.Add(split,0,1);l.Controls.Add(ops,0,2);l.Controls.Add(jobStatus,0,3);l.Controls.Add(progressRow,0,4);l.Controls.Add(note,0,5);l.Controls.Add(resultTabs,0,6);
+  ScrollContent(this,page,l,560,760,(w,dpi)=>{
+   bool wide=w>=Px(760,dpi);
+   l.RowStyles[0].Height=Px(wide?54:96,dpi);l.RowStyles[2].Height=Px(wide?54:96,dpi);
+   return wide?660:760;
+  });return page;
  }
  TabPage ModelPage(){
   var page=new TabPage("模型 / 定时策略"){BackColor=DeskStyle.Surface};
-  var l=Grid(2);l.RowStyles.Add(new RowStyle(SizeType.Absolute,200));l.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-  var connection=new GroupBox{Text="Ollama 模型连接",Dock=DockStyle.Fill,Padding=new Padding(14)};var c=Grid(4);c.RowStyles.Add(new RowStyle(SizeType.Absolute,40));c.RowStyles.Add(new RowStyle(SizeType.Absolute,28));c.RowStyles.Add(new RowStyle(SizeType.Absolute,47));c.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-  c.Controls.Add(modelStatus,0,0);model.ForeColor=DeskStyle.Sub;c.Controls.Add(model,0,1);
-  var action=DeskStyle.Bar();action.Controls.AddRange(new Control[]{Btn("连接配置…",()=>ModelConnection(),true),Btn("检测模型",()=>Work(CheckModel))});c.Controls.Add(action,0,2);
-  var connectionInfo=DeskStyle.Label("使用已部署的 qwen3:4b（本机、SSH 转发或受信任 HTTPS）；不会自动下载模型。",DeskStyle.Small);connectionInfo.ForeColor=DeskStyle.Sub;c.Controls.Add(connectionInfo,0,3);connection.Controls.Add(c);l.Controls.Add(connection,0,0);
+  var l=Grid(2);l.RowStyles.Add(new RowStyle(SizeType.Absolute,252));l.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+  var connection=new GroupBox{Text="Ollama 模型连接",Dock=DockStyle.Fill,Padding=new Padding(14)};var c=Grid(4);c.RowStyles.Add(new RowStyle(SizeType.Absolute,46));c.RowStyles.Add(new RowStyle(SizeType.Absolute,48));c.RowStyles.Add(new RowStyle(SizeType.Absolute,52));c.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+  c.Controls.Add(modelStatus,0,0);model.Dock=DockStyle.Fill;model.ForeColor=DeskStyle.Sub;c.Controls.Add(model,0,1);
+  var action=WrapBar();action.Controls.AddRange(new Control[]{Btn("连接配置…",()=>ModelConnection(),true),Btn("检测模型",()=>Work(CheckModel))});c.Controls.Add(action,0,2);
+  var connectionInfo=DeskStyle.Label("使用已部署的 qwen3:4b（本机、SSH 转发或受信任 HTTPS）；不会自动下载模型。",DeskStyle.Small);connectionInfo.Dock=DockStyle.Fill;connectionInfo.ForeColor=DeskStyle.Sub;c.Controls.Add(connectionInfo,0,3);connection.Controls.Add(c);l.Controls.Add(connection,0,0);
   var policy=new GroupBox{Text="定时分析与通知策略",Dock=DockStyle.Fill,Padding=new Padding(14)};var p=Grid(5);p.RowStyles.Add(new RowStyle(SizeType.Absolute,38));p.RowStyles.Add(new RowStyle(SizeType.Absolute,40));p.RowStyles.Add(new RowStyle(SizeType.Absolute,46));p.RowStyles.Add(new RowStyle(SizeType.Absolute,42));p.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-  p.Controls.Add(auto,0,0);var channels=DeskStyle.Bar();channels.Controls.AddRange(new Control[]{autoMail,autoFeishu});p.Controls.Add(channels,0,1);var saveBar=DeskStyle.Bar();saveBar.Controls.Add(Btn("保存自动策略",()=>SavePolicy(),true));p.Controls.Add(saveBar,0,2);
-  var policyInfo=DeskStyle.Label("仅在巡检服务运行、日报归档后触发；发送目的地取自已保存的通知渠道。",DeskStyle.Small);policyInfo.ForeColor=DeskStyle.Sub;p.Controls.Add(policyInfo,0,3);
-  policy.Controls.Add(p);l.Controls.Add(policy,0,1);page.Controls.Add(l);return page;
+  auto.MinimumSize=new Size(250,30);auto.Padding=new Padding(0,0,12,0);autoMail.MinimumSize=autoFeishu.MinimumSize=new Size(130,30);autoMail.Padding=autoFeishu.Padding=new Padding(0,0,10,0);p.Controls.Add(auto,0,0);var channels=WrapBar();channels.Controls.AddRange(new Control[]{autoMail,autoFeishu});p.Controls.Add(channels,0,1);var saveBar=WrapBar();saveBar.Controls.Add(Btn("保存自动策略",()=>SavePolicy(),true));p.Controls.Add(saveBar,0,2);
+  var policyInfo=DeskStyle.Label("仅在巡检服务运行、日报归档后触发；发送目的地取自已保存的通知渠道。",DeskStyle.Small);policyInfo.Dock=DockStyle.Fill;policyInfo.ForeColor=DeskStyle.Sub;p.Controls.Add(policyInfo,0,3);
+  policy.Controls.Add(p);l.Controls.Add(policy,0,1);ScrollContent(this,page,l,500,560);return page;
  }
  void UpdateActions(){
   if(disposed||createJob==null)return;
@@ -135,12 +170,12 @@ sealed class OperationsDialog : Form {
  async Task SavePolicy(){await Work(async()=>{var c=new List<string>();if(autoMail.Checked)c.Add("email");if(autoFeishu.Checked)c.Add("feishu");if(auto.Checked&&!ConfirmModel())return;if(auto.Checked&&c.Count>0&&!Confirm("定时巡检运行时，每天归档后自动分析并发送到：\r\n"+String.Join("\r\n",c.Select(Destination))+"\r\n确认长期启用？"))return;await engine.Post("/api/analysis-policy",D("enabled",auto.Checked,"channels",c.ToArray(),"confirm",true,"confirmModel",true));await LoadPolicy();});}
  async Task LoadModelSettings(){modelSettings=M(await engine.Get("/api/model-settings"));model.Text=T(modelSettings,"endpoint","未配置")+" / qwen3:4b";modelStatus.Text=Y(modelSettings,"configured")?"连接已配置 · 尚未检测":"默认本机地址 · 尚未检测";modelStatus.ForeColor=DeskStyle.Sub;}
  async Task ModelConnection(){await Work(async()=>{
-  using(var d=new Form{Text="Ollama 模型连接",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(670,300),BackColor=DeskStyle.Surface,Font=DeskStyle.Body}){
-   var l=Grid(5,2);l.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,120));l.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+  using(var d=new Form()){
+   d.SuspendLayout();d.AutoScaleDimensions=DeskStyle.DesignDpi;d.AutoScaleMode=AutoScaleMode.Dpi;d.Text="Ollama 模型连接";d.StartPosition=FormStartPosition.CenterParent;d.ClientSize=new Size(690,390);d.BackColor=DeskStyle.Surface;d.Font=DeskStyle.Body;var l=Grid(5,2);l.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,120));l.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
    var endpoint=DeskStyle.Input("模型服务地址");endpoint.Text=T(modelSettings,"endpoint","http://127.0.0.1:11434");var bearer=DeskStyle.Input("访问令牌");bearer.UseSystemPasswordChar=true;
    var clear=new CheckBox{Text="清除保存的令牌",AutoSize=true};Row(l,0,"服务地址",endpoint);Row(l,1,"Bearer 令牌",bearer);Row(l,2,Y(modelSettings,"tokenSet")?"令牌已存":"令牌可选",clear);
-   var h=DeskStyle.Label("使用已部署模型：本机/SSH 转发 http://127.0.0.1:11434，或经证书验证的 HTTPS 服务。\r\n保存不会下载模型；只发送固定归档范围的统计数据。空白保留旧令牌，同端点才可续跑。",DeskStyle.Small);h.MaximumSize=new Size(620,0);l.Controls.Add(h,0,3);l.SetColumnSpan(h,2);l.RowStyles.Add(new RowStyle(SizeType.Absolute,75));
-   var bar=DeskStyle.Bar();var ok=DeskStyle.Button("保存连接",true);ok.DialogResult=DialogResult.OK;var cancel=DeskStyle.Button("取消");cancel.DialogResult=DialogResult.Cancel;bar.Controls.AddRange(new Control[]{ok,cancel});d.AcceptButton=ok;d.CancelButton=cancel;l.Controls.Add(bar,0,4);l.SetColumnSpan(bar,2);d.Controls.Add(l);
+   var h=DeskStyle.Label("使用已部署模型：本机/SSH 转发 http://127.0.0.1:11434，或经证书验证的 HTTPS 服务。\r\n保存不会下载模型；只发送固定归档范围的统计数据。空白保留旧令牌，同端点才可续跑。",DeskStyle.Small);h.Dock=DockStyle.Fill;l.Controls.Add(h,0,3);l.SetColumnSpan(h,2);l.RowStyles.Add(new RowStyle(SizeType.Absolute,112));
+   var bar=WrapBar();var ok=DeskStyle.Button("保存连接",true);ok.DialogResult=DialogResult.OK;var cancel=DeskStyle.Button("取消");cancel.DialogResult=DialogResult.Cancel;bar.Controls.AddRange(new Control[]{ok,cancel});d.AcceptButton=ok;d.CancelButton=cancel;l.Controls.Add(bar,0,4);l.SetColumnSpan(bar,2);l.RowStyles.Add(new RowStyle(SizeType.Absolute,64));ScrollContent(d,d,l,500,340);d.Load+=(s,e)=>DeskStyle.FitWindow(d,new Size(420,300));d.ResumeLayout(true);
    if(d.ShowDialog(this)!=DialogResult.OK)return;string url=endpoint.Text.Trim();bool remote=url.StartsWith("https://",StringComparison.OrdinalIgnoreCase);if(remote&&!Confirm("授权把选定范围的资产 ID、指标统计和异常状态发送到 "+url+" 的 Ollama 服务？请仅使用受信任的内网模型。"))return;
    await engine.Post("/api/model-settings",D("endpoint",url,"token",bearer.Text,"clearToken",clear.Checked,"confirmRemote",remote));await LoadModelSettings();await LoadPolicy();
   }

@@ -15,7 +15,7 @@ function Install-QA {
  Check ($p.ExitCode -eq 0) ('Installer failed: '+$p.ExitCode)
  Check (Test-Path -LiteralPath $key) 'Windows Apps registration was not created'
  $data=Get-ItemProperty -LiteralPath $key
- Check ($data.DisplayVersion -eq '0.6.2') 'Wrong registered version'
+ Check ($data.DisplayVersion -eq '0.6.3') 'Wrong registered version'
  Check ($data.InstallLocation -eq $install) 'Wrong registered destination'
  Check ($data.UninstallString -eq ('"'+(Join-Path $install 'Uninstall.exe')+'"')) 'Apps uninstall command points elsewhere'
  Check ($data.QuietUninstallString -eq ($data.UninstallString+' /S')) 'Quiet uninstall command changed'
@@ -27,8 +27,8 @@ function Install-QA {
  $checker=New-Object -ComObject WScript.Shell
  Check ($checker.CreateShortcut($linkCopy).TargetPath -eq (Join-Path $install 'Uninstall.exe')) 'Uninstall shortcut target is not registered Uninstall.exe'
  Remove-Item -LiteralPath $linkCopy -Force
- Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.2\ServerInspection.exe')) 'Native app missing'
- Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.2\.inspection-files')) 'Install receipt missing'
+ Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.3\ServerInspection.exe')) 'Native app missing'
+ Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.3\.inspection-files')) 'Install receipt missing'
  Check (Test-Path -LiteralPath (Join-Path $install 'Test-Shortcuts\Start\巡航服务器巡检.lnk')) 'Start Menu shortcut missing'
 }
 function Uninstall-QA([bool]$mustRemove,[bool]$clearData=$false,[bool]$keepUninstallLink=$false){
@@ -41,23 +41,31 @@ function Uninstall-QA([bool]$mustRemove,[bool]$clearData=$false,[bool]$keepUnins
  if($mustRemove){
   for($i=0;$i -lt 120 -and (Test-Path -LiteralPath $key);$i++){Start-Sleep -Milliseconds 175}
   Check (!(Test-Path -LiteralPath $key)) 'Windows Apps registration was not removed by its registered uninstaller'
-  Check (!(Test-Path -LiteralPath (Join-Path $install 'app-0.6.2\ServerInspection.exe'))) 'App files still installed'
+  Check (!(Test-Path -LiteralPath (Join-Path $install 'app-0.6.3\ServerInspection.exe'))) 'App files still installed'
   Check (!(Test-Path -LiteralPath (Join-Path $install 'Test-Shortcuts\Start\巡航服务器巡检.lnk'))) 'Shortcut still exists'
   Check ((Test-Path -LiteralPath (Join-Path $install 'Test-Shortcuts\Start\卸载巡航.lnk')) -eq $keepUninstallLink) 'Uninstall shortcut ownership handling failed'
  }else {
   Start-Sleep -Seconds 4
   Check (Test-Path -LiteralPath $key) 'Uninstaller removed registration while files were in use'
-  Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.2\ServerInspection.exe')) 'Uninstaller partially removed app while runtime was locked'
+  Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.3\ServerInspection.exe')) 'Uninstaller partially removed app while runtime was locked'
  }
 }
 try {
  & (Join-Path $PSScriptRoot 'build-release.ps1') -SkipPortable -QA -QaRegistry $rk -QaOutput $package
  Install-QA
- $native=Join-Path $install 'app-0.6.2\ServerInspection.exe';$nativeLab=Join-Path $lab ('native-test-installed-'+$id)
+ $native=Join-Path $install 'app-0.6.3\ServerInspection.exe';$nativeLab=Join-Path $lab ('native-test-installed-'+$id)
  $p=Start-Process -FilePath $native -ArgumentList @('--native-smoke',$nativeLab) -WindowStyle Hidden -PassThru
  if(!$p.WaitForExit(65000)){$p.Kill();throw 'Installed native workspace test timed out'}
  $console=Join-Path $nativeLab 'native-smoke.txt';if(Test-Path -LiteralPath $console){Get-Content -LiteralPath $console}
  Check ($p.ExitCode -eq 0 -and (Test-Path -LiteralPath $console)) 'Installed native workbench failed'
+ foreach($dpi in @(96,120,144,192)){
+  $dpiLab=Join-Path $lab ('native-layout-'+$dpi+'-'+$id)
+  $proc=Start-Process -FilePath $native -ArgumentList @('--native-layout-smoke',('"'+$dpiLab+'"'),[string]$dpi) -WindowStyle Hidden -PassThru
+  if(!$proc.WaitForExit(60000)){$proc.Kill();throw "Native layout smoke $dpi DPI timeout"}
+  $text=Join-Path $dpiLab 'native-layout-smoke.txt'
+  if(Test-Path -LiteralPath $text){Get-Content -LiteralPath $text}
+  Check ($proc.ExitCode -eq 0 -and (Test-Path -LiteralPath $text) -and (Get-Content -LiteralPath $text -Raw).StartsWith('PASS:')) "Installed native layout failed at $dpi DPI"
+ }
  $work=Join-Path $install 'workspace'
  Check (!(Test-Path -LiteralPath (Join-Path $work 'data\demo.sqlite'))) 'Demo store should not be created'
  $history=Join-Path $work 'data\inspection.sqlite'
@@ -66,7 +74,7 @@ try {
  Set-Content -LiteralPath $file -Value '{"targets":[]}' -Encoding ascii
  $sha=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
  $before=(Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash
- $lock=[IO.File]::Open((Join-Path $install 'app-0.6.2\node.exe'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+ $lock=[IO.File]::Open((Join-Path $install 'app-0.6.3\node.exe'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
  try{Uninstall-QA $false}finally{$lock.Dispose()}
  Uninstall-QA $true
  Check (($sha -eq (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) -and ($before -eq (Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash)) 'Uninstall altered preserved data'
@@ -148,6 +156,25 @@ try {
  Check (!(Test-Path -LiteralPath $legacy) -and !(Test-Path -LiteralPath $legacy5) -and !(Test-Path -LiteralPath $legacy6) -and !(Test-Path -LiteralPath $legacy61)) 'Old owned versions remained'
  Check (($sha -eq (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) -and ($before -eq (Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash)) '0.6.1 upgrade changed workspace'
  Write-Output 'PASS: 0.6.1 upgrade records and cleans all owned previous versions'
+ # Actual previous release is 0.6.2: its owned executable and shortcut must migrate.
+ $legacy62=Join-Path $install 'app-0.6.2'
+ New-Item -ItemType Directory -Path $legacy62 | Out-Null
+ foreach($n in $files){Set-Content -LiteralPath (Join-Path $legacy62 $n) -Value 'isolated previous fixture' -Encoding ascii}
+ Set-Content -LiteralPath (Join-Path $legacy62 '.inspection-files') -Value $files -Encoding ascii
+ New-Item -Path $key -Force | Out-Null
+ New-ItemProperty -LiteralPath $key -Name 'DisplayVersion' -Value '0.6.2' -Force | Out-Null
+ New-ItemProperty -LiteralPath $key -Name 'InstallLocation' -Value $install -Force | Out-Null
+ New-ItemProperty -LiteralPath $key -Name 'SystemComponent' -Value 1 -PropertyType DWord -Force | Out-Null
+ New-Item -ItemType Directory -Path (Split-Path -Parent $desk) -Force | Out-Null
+ $shortcut=$wsh.CreateShortcut($fixture);$shortcut.TargetPath=Join-Path $legacy62 'ServerInspection.exe';$shortcut.Save();Copy-Item -LiteralPath $fixture -Destination $desk -Force
+ Install-QA
+ Check ((Get-ItemProperty -LiteralPath $key).PreviousLegacy -eq '0.6.2') '0.6.2 upgrade was not recorded'
+ Copy-Item -LiteralPath $desk -Destination $fixture -Force
+ Check ($wsh.CreateShortcut($fixture).TargetPath -eq (Join-Path $install 'app-0.6.3\ServerInspection.exe')) '0.6.2 desktop shortcut not upgraded'
+ Uninstall-QA $true
+ Check (!(Test-Path -LiteralPath $legacy62)) '0.6.2 owned files remained'
+ Check (($sha -eq (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) -and ($before -eq (Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash)) '0.6.2 upgrade changed workspace'
+ Write-Output 'PASS: 0.6.2 upgrade preserves workspace and upgrades desktop shortcut'
  New-Item -ItemType Directory -Path $legacy | Out-Null
  $unrecognized=Join-Path $legacy 'unknown-preserve.txt'
  Set-Content -LiteralPath $unrecognized -Value 'unowned data' -Encoding ascii

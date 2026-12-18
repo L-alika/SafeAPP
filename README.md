@@ -1,4 +1,5 @@
-# 巡航 · Server Inspection 0.6.2
+# 巡航 · Server Inspection 0.6.3
+Windows DPI 适配：主窗与原生配置对话框使用统一 96 DPI 布局基准，按当前显示工作区限制窗口大小；窄窗口下工具栏换行、指标区域自适应、长表单可滚动。安装包验证使用原生窗口而非浏览器，包含 100%、125%、150%、200% 的布局模拟回归（同时按比例调整 WinForms 几何和文本像素，不修改 Windows 系统显示设置）。实际显示器 DPI 由系统感知；跨不同 DPI 显示器时 Windows 负责系统级缩放。
 
 面向约 20 台 Linux 内网服务器的原生 Windows 巡检客户端，支持批量录入、连接验证、手动与定时巡检、告警确认和日报。免费自托管，无模拟资产、无试用帐号、无需 Prometheus、Docker 或外部数据库。
 
@@ -11,7 +12,7 @@
 
 ## 发布新版本（开发者）
 
-正式发布由 tag 推送自动触发，使用 Windows runner 构建并测试原生安装包，完成 Linux 核心/采集器测试、Windows 安装/升级/卸载及 SHA-256 校验通过后，才向 GitHub Release 上传安装包与独立校验文件。tag 必须严格匹配 package.json 中的版本号（例如 v0.6.2），不覆盖已有版本。用户只需下载 Release 的安装程序，Git 仓库仍仅保留源码、测试和必要文档。
+正式发布由 tag 推送自动触发，使用 Windows runner 构建并测试原生安装包，完成 Linux 核心/采集器测试、Windows 安装/升级/卸载及 SHA-256 校验通过后，才向 GitHub Release 上传安装包与独立校验文件。tag 必须严格匹配 package.json 中的版本号（例如 v0.6.3），不覆盖已有版本。用户只需下载 Release 的安装程序，Git 仓库仍仅保留源码、测试和必要文档。
 
 - 用户下载：[最新版 Windows x64 安装包](https://github.com/L-alika/SafeAPP/releases/latest/download/ServerInspection-Setup-x64.exe)。
 - 可下载同一 Release 的 `SHA256SUMS.txt` 文件，在核验设备上用系统 SHA-256 工具核对安装包；哈希核对不等同代码签名。程序尚无企业代码签名，企业拦截时请由 IT 审核签名。

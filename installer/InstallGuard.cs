@@ -20,8 +20,8 @@ static class InstallGuard {
   try{((IPersistFile)link).Load(path,0);var target=new StringBuilder(32768);return ((IShellLinkW)link).GetPath(target,target.Capacity,IntPtr.Zero,4)==0?target.ToString():"";}
   finally{Marshal.FinalReleaseComObject(link);}
  }
- const string Current="0.6.2",ProductionRegistry=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ServerInspection.Desktop";
- static readonly string[] Previous={"0.4.0","0.5.0","0.6.0","0.6.1"};
+ const string Current="0.6.3",ProductionRegistry=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ServerInspection.Desktop";
+ static readonly string[] Previous={"0.4.0","0.5.0","0.6.0","0.6.1","0.6.2"};
  const string Sha="48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e";
  static string Hash(string path){using(var s=File.OpenRead(path))using(var a=SHA256.Create())return BitConverter.ToString(a.ComputeHash(s)).Replace("-","").ToLowerInvariant();}
  static void CloseCheck(){
