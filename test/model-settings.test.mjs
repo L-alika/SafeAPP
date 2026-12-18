@@ -33,7 +33,7 @@ test('remote fixed scope needs consent; endpoint change cannot resume old task; 
   assert.equal(opts.redirect,'error');
   if(url.endsWith('/tags'))return json({models:[{model:'qwen3:4b'}]});
   assert(!opts.body.includes('private name'));
-  return json({done:true,response:'Advisory'});
+  return json({done:true,response:JSON.stringify({suggestions:[{assetId:'node-1',actions:['continue_monitoring']}]})});
  };
  const a=createAnalysis(':memory:',{modelSettings:{runtime:()=>config},fetcher});
  try{

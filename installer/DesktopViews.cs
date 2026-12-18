@@ -16,20 +16,20 @@ static class DeskStyle {
  }
  public static DataGridView Grid(params string[] headers){
   var g=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AllowUserToResizeRows=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,RowHeadersVisible=false,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal,GridColor=Border,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,EnableHeadersVisualStyles=false,ColumnHeadersHeight=38,ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing,Font=Body};
-  g.RowTemplate.Height=35;g.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(232,240,250);g.ColumnHeadersDefaultCellStyle.ForeColor=Navy;
+  g.RowTemplate.Height=38;g.DefaultCellStyle.Padding=new Padding(6,0,5,0);g.ColumnHeadersDefaultCellStyle.Padding=new Padding(6,0,5,0);g.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(232,240,250);g.ColumnHeadersDefaultCellStyle.ForeColor=Navy;
   g.DefaultCellStyle.ForeColor=Ink;g.DefaultCellStyle.SelectionForeColor=Navy;g.DefaultCellStyle.SelectionBackColor=Color.FromArgb(220,237,252);
   g.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(249,251,254);
-  foreach(var h in headers){int i=g.Columns.Add("c"+g.Columns.Count,h);g.Columns[i].SortMode=DataGridViewColumnSortMode.NotSortable;g.Columns[i].MinimumWidth=66;}
+  foreach(var h in headers){int i=g.Columns.Add("c"+g.Columns.Count,h);g.Columns[i].SortMode=DataGridViewColumnSortMode.NotSortable;g.Columns[i].MinimumWidth=65;}
   return g;
  }
- public static FlowLayoutPanel Bar(){return new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false,AutoScroll=true,Margin=new Padding(0,3,0,3),Padding=new Padding(0,5,0,0)};}
+ public static FlowLayoutPanel Bar(){return new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false,AutoScroll=true,Margin=new Padding(0,1,0,1),Padding=new Padding(0,3,0,0)};}
  public static Label Inline(string text){var l=Label(text,Small);l.Margin=new Padding(0,10,8,0);l.ForeColor=Sub;return l;}
  public static TextBox Input(string name,int width=160){return new TextBox{AccessibleName=name,Width=width,Font=Body,Margin=new Padding(0,8,12,0)};}
  public static ComboBox Choice(string name,int width=150){return new ComboBox{AccessibleName=name,Width=width,DropDownStyle=ComboBoxStyle.DropDownList,Font=Body,Margin=new Padding(0,8,12,0)};}
  public static string Level(string s){
   switch(s){case "ok":return "正常";case "warning":return "预警";case "critical":return "严重";case "unknown":return "未知";case "partial":return "未检全";case "untested":return "未巡检";case "paused":return "已暂停";case "stale":return "数据陈旧";default:return "待巡检";}
  }
- public static Color LevelColor(string s){return s=="critical"?Red:s=="warning"?Gold:s=="ok"?Green:Sub;}
+ public static Color LevelColor(string s){return s=="critical"?Red:s=="warning"||s=="partial"||s=="stale"?Gold:s=="ok"?Green:Sub;}
 }
 sealed class TrendView:Control {
  readonly Color[] colors={DeskStyle.Blue,DeskStyle.Green,DeskStyle.Gold,DeskStyle.Red};

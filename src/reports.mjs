@@ -2,7 +2,7 @@ export function previousDay(at=new Date()){
  const end=new Date(at.getFullYear(),at.getMonth(),at.getDate());
  const start=new Date(at.getFullYear(),at.getMonth(),at.getDate()-1);
  const key=start.getFullYear()+'-'+String(start.getMonth()+1).padStart(2,'0')+'-'+String(start.getDate()).padStart(2,'0');
- return {key,from:start.getTime(),to:end.getTime(),hour:at.getHours()};
+ return {key,from:start.getTime(),to:end.getTime(),hour:at.getHours(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone??null};
 }
 export function buildDaily(store,targets,window,generated=Date.now()){
  const rows=targets.map(t=>{
@@ -14,7 +14,7 @@ export function buildDaily(store,targets,window,generated=Date.now()){
    validSamples:checks-missing,completeSamples:checks-unavailable,missingSamples:missing,availabilityFailures,
    metrics:{cpuPeak,memoryPeak,diskPeak,latencyPeak}};
  });
- return {date:window.key,from:window.from,to:window.to,generated,rows};
+ return {date:window.key,from:window.from,to:window.to,timezone:window.timezone??null,generated,rows};
 }
 export function maybeDaily(store,targets,at=new Date()){
  const w=previousDay(at);

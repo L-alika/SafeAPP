@@ -23,7 +23,7 @@ test('authenticated desktop integration: save redacted dual settings, analysis s
  let fail=true;
  const protection=platformProtection('linux',{INSPECTION_SETTINGS_KEY:Buffer.alloc(32,8).toString('base64')});
  const modelSettings=createModelSettings(path.join(dir,'model.enc'),{protection});
- const analysis=createAnalysis(':memory:',{modelSettings,fetcher:async u=>u.endsWith('/tags')?resp({models:[{name:'qwen3:4b'}]}):fail?new Response('',{status:503}):resp({response:'Advisory',done:true})});
+ const analysis=createAnalysis(':memory:',{modelSettings,fetcher:async(u,opt)=>{if(u.endsWith('/tags'))return resp({models:[{name:'qwen3:4b'}]});if(fail)return new Response('',{status:503});const prompt=JSON.parse(opt.body).prompt;const rows=JSON.parse(prompt.split('Facts JSON:\n').at(-1));return resp({response:JSON.stringify({suggestions:rows.map(r=>({assetId:r.id,actions:['confirm_status']}))}),done:true});}});
  const settings=createNoticeSettings(path.join(dir,'notice.json'),{protection,mailSender:async(c,t,id)=>sent.push([c.type,t,id]),feishuSender:async(c,t)=>sent.push([c.type,t])});
  const ops=createOperations(st,settings,analysis,path.join(dir,'policy.json'),{now:()=>new Date(2026,2,12,8,15).getTime(),modelSettings});
  const app=makeApp(cfg,st,undefined,{canManage:true,scheduleInitially:false,desktopKey:'a'.repeat(48),noticeSettings:settings,operations:ops});
@@ -33,6 +33,10 @@ test('authenticated desktop integration: save redacted dual settings, analysis s
  const post=async(u,b,h={})=>fetch(base+u,{method:'POST',headers:{...key,Origin:base,'Content-Type':'application/json',...h},body:JSON.stringify(b)});
  try{
   assert.equal((await fetch(base+'/api/notice-settings')).status,403);
+  const report=await get('/api/report?date='+w.key);
+  assert.equal(report.template.counts.critical,1);assert.equal(report.template.counts.untested,1);
+  assert.equal(report.template.risks[0].id,'a');assert.equal(report.template.rows[1].id,'b');
+  const text=await fetch(base+'/api/report.txt?date='+w.key,{headers:key});assert.equal(text.status,200);assert.match(await text.text(),/SafeAPP/);
   assert.equal((await post('/api/notice-settings',mail,{Origin:'https://foreign.invalid'})).status,403);
   assert.equal((await post('/api/notice-settings',mail)).status,200);
   assert.equal((await post('/api/notice-settings',bot)).status,200);
@@ -52,7 +56,7 @@ test('authenticated desktop integration: save redacted dual settings, analysis s
   await until(()=>analysis.get(job.id)?.status==='complete');
   await post('/api/analysis-send',{id:job.id,channel:'email',confirm:true});
   await post('/api/analysis-send',{id:job.id,channel:'email',confirm:true});
-  assert.equal(sent.length,1);assert.match(sent[0][1],/Advisory/);
+  assert.equal(sent.length,1);assert.match(sent[0][1],/AI/);
   ops.daily();await until(()=>analysis.list().some(j=>j.total===2&&j.status==='complete'));await pause(30);
   assert.equal(sent.length,1,'changed automatic destination requires re-confirmation');
   assert.equal((await post('/api/model-settings',{endpoint:'https://model.company.invalid'})).status,400);

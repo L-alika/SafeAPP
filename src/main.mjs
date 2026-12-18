@@ -11,6 +11,7 @@ import {maybeDaily} from './reports.mjs';
 import {noticeConfig,notifyBatch} from './notify.mjs';
 import {createNoticeSettings} from './settings.mjs';
 import {createAnalysis} from './analysis.mjs';
+import {renderReport} from './report-template.mjs';
 import {createModelSettings} from './model-settings.mjs';
 import {createOperations,operationRoutes} from './operations.mjs';
 const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']],['/enterprise.js',['enterprise.js','text/javascript']],['/operations.js',['operations.js','text/javascript']],['/enterprise.css',['enterprise.css','text/css']]].map(([key,[file,mime]])=>[key,[fs.readFileSync(new URL('../web/'+file,import.meta.url)),mime]]));
@@ -98,7 +99,8 @@ export function makeApp(cfg,store,probe=inspect,{demo=false,assetsInventory=inve
    if(operations&&['/api/model-settings','/api/notice-settings','/api/analysis-policy','/api/analysis-model','/api/analysis-jobs','/api/analysis-job'].includes(u.pathname))return json(await operations.get(u.pathname,u.searchParams));
    if(u.pathname==='/api/reports')return json(store.reports());
    if(u.pathname==='/api/report.csv'){const date=u.searchParams.get('date');if(!/^\d{4}-\d{2}-\d{2}$/.test(date??''))return json({error:'报告日期无效'},400);const report=store.report(date);if(!report)return json({error:'没有日报'},404);const stamp=v=>typeof v==='number'?new Date(v).toISOString():'';const rows=[['日期','资产','分组','归属','首采样 UTC','末采样 UTC','最长间隔 ms','可用性失败','有效采样','完整采样','CPU 峰值 %','内存峰值 %','磁盘峰值 %','延迟峰值 ms','采样','缺口','结果'],...report.rows.map(e=>[report.date,e.name,e.group,e.owner,stamp(e.firstSampleAt),stamp(e.lastSampleAt),e.maxGapMs,e.availabilityFailures,e.validSamples,e.completeSamples,e.metrics?.cpuPeak,e.metrics?.memoryPeak,e.metrics?.diskPeak,e.metrics?.latencyPeak,e.checks,e.unavailable,({ok:'正常',warning:'预警',critical:'严重',unknown:'未知',partial:'未检全',untested:'未巡检'})[e.status]??'未知'])];return res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="report-'+date+'.csv"'}).end('\uFEFF'+rows.map(row=>row.map(escapeCsv).join(',')).join('\r\n')+'\r\n');}
-   if(u.pathname==='/api/report'){const date=u.searchParams.get('date');if(!/^\d{4}-\d{2}-\d{2}$/.test(date??''))return json({error:'报告日期无效'},400);const item=store.report(date);return item?json(item):json({error:'没有日报'},404);}
+   if(u.pathname==='/api/report.txt'){const date=u.searchParams.get('date');if(!/^\d{4}-\d{2}-\d{2}$/.test(date??''))return json({error:'报告日期无效'},400);const item=store.report(date);if(!item)return json({error:'没有日报'},404);return res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Content-Disposition':'attachment; filename="report-'+date+'.txt"'}).end('\uFEFF'+renderReport(item).text);}
+   if(u.pathname==='/api/report'){const date=u.searchParams.get('date');if(!/^\d{4}-\d{2}-\d{2}$/.test(date??''))return json({error:'报告日期无效'},400);const item=store.report(date);return item?json({...item,template:renderReport(item)}):json({error:'没有日报'},404);}
    if(u.pathname==='/api/events')return json(u.searchParams.get('view')==='active'?store.openEvents(200).filter(e=>find(e.target)?.enabled):activeEvents(100));
    if(u.pathname==='/api/events.csv')return res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="inspection-events.csv"'}).end(csv(activeEvents(5000)));
    return json({error:'页面不存在'},404);

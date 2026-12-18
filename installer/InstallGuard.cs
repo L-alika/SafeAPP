@@ -22,7 +22,7 @@ static class InstallGuard {
    return ((IShellLinkW)link).GetPath(target,target.Capacity,IntPtr.Zero,4)==0?target.ToString():"";
   }finally{Marshal.FinalReleaseComObject(link);}
  }
- const string Current="0.6.0";
+ const string Current="0.6.1";
  const string Sha="48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e";
  static string Hash(string path){using(var s=File.OpenRead(path))using(var a=SHA256.Create())return BitConverter.ToString(a.ComputeHash(s)).Replace("-","").ToLowerInvariant();}
  static void CloseCheck(){
@@ -31,7 +31,7 @@ static class InstallGuard {
   }
  }
  static void AssertLayout(string root){
-  foreach(string leaf in new[]{"workspace","app-"+Current,"app-0.4.0","app-0.5.0"})SetupIntegration.SafeChain(Path.Combine(root,leaf));
+  foreach(string leaf in new[]{"workspace","app-"+Current,"app-0.4.0","app-0.5.0","app-0.6.0"})SetupIntegration.SafeChain(Path.Combine(root,leaf));
   foreach(string name in new[]{"Uninstall.exe","InstallGuard.exe","installation.log"}){
    string p=Path.Combine(root,name);if(File.Exists(p)&&(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new IOException("安装文件不能指向链接。");
   }
@@ -54,7 +54,7 @@ static class InstallGuard {
     if(args.Length!=3||!File.Exists(args[2])||(File.GetAttributes(args[2])&FileAttributes.ReparsePoint)!=0)return 1;
     var rootPath=SetupIntegration.ValidateRoot(args[1]);
     var target=ShortcutTarget(args[2]);
-    return new[]{"0.4.0","0.5.0",Current}.Any(version=>String.Equals(target,Path.Combine(rootPath,"app-"+version,"ServerInspection.exe"),StringComparison.OrdinalIgnoreCase))?0:1;
+    return new[]{"0.4.0","0.5.0","0.6.0",Current}.Any(version=>String.Equals(target,Path.Combine(rootPath,"app-"+version,"ServerInspection.exe"),StringComparison.OrdinalIgnoreCase))?0:1;
    }
    var root=SetupIntegration.ValidateRoot(args[1]);AssertLayout(root);CloseCheck();
    switch(args[0]){
@@ -64,7 +64,7 @@ static class InstallGuard {
     case "seal":VerifyPayload(root);return 0;
     case "remove":
      SetupIntegration.RemoveVersions(root,new[]{Current});
-     if(args.Length==3)foreach(var legacy in args[2].Split(';').Distinct().Where(v=>v=="0.4.0"||v=="0.5.0")){try{SetupIntegration.RemoveVersions(root,new[]{legacy});}catch(IOException){Console.WriteLine("旧版程序目录缺少可安全清理的文件，已保留；当前版本正常卸载。");}}
+     if(args.Length==3)foreach(var legacy in args[2].Split(';').Distinct().Where(v=>v=="0.4.0"||v=="0.5.0"||v=="0.6.0")){try{SetupIntegration.RemoveVersions(root,new[]{legacy});}catch(IOException){Console.WriteLine("旧版程序目录缺少可安全清理的文件，已保留；当前版本正常卸载。");}}
      return 0;
     default:return 2;
    }

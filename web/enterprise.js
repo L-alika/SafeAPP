@@ -50,18 +50,30 @@ async function loadReports(){
  try{
   const list=await get('/api/reports'),select=$('reportDate'),prev=select.value;
   select.replaceChildren(...list.map(date=>{const o=node('option',date);o.value=date;return o;}));if(list.includes(prev))select.value=prev;
-  $('reportPrint').disabled=!list.length;$('reportCsv').hidden=!list.length;
-  if(list.length)await loadReport();else $('reportHint').textContent='服务运行时每天 08:00 后生成前一日快照（以管理机时区为准）。暂无已生成日报。';
+  $('reportPrint').disabled=!list.length;$('reportCsv').hidden=!list.length;$('reportTxt').hidden=!list.length;
+  if(list.length)await loadReport();else{$('reportHint').textContent='暂无已归档日报；定时巡检运行时每天 08:00 后归档前一天。';['reportSummary','reportRisk','reportTable','reportActions'].forEach(id=>$(id).replaceChildren());}
  }catch{$('reportHint').textContent='无法读取巡检报告。';}
 }
 async function loadReport(){
  try{
-  const p=await get('/api/report?date='+encodeURIComponent($('reportDate').value)),short=p.rows.filter(r=>r.unavailable>0||['unknown','partial','untested'].includes(r.status)).length;
-  $('printDate').textContent=(model?.demo?'演示数据 · ':'')+p.date+' 巡检日报';
+  const p=await get('/api/report?date='+encodeURIComponent($('reportDate').value)),t=p.template;
   $('reportCsv').href='/api/report.csv?date='+encodeURIComponent(p.date);
-  $('reportHint').textContent=p.date+' · '+p.rows.length+' 个目标 · '+short+' 个存在采集缺口（未知／未检全／未巡检）';
-  $('reportTable').replaceChildren(rows(['资产','分组','采样次数','缺口次数','结果','连接失败','最长间隔 / 分钟'],p.rows.map(r=>[r.name,r.group,r.checks,r.unavailable,status[r.status]??'未知',r.availabilityFailures??'—',r.maxGapMs==null?'—':(r.maxGapMs/60000).toFixed(1)])));
- }catch{$('reportHint').textContent='该日报暂不可用。';$('reportTable').replaceChildren();}
+  $('reportTxt').href='/api/report.txt?date='+encodeURIComponent(p.date);
+  $('printDate').textContent=t?.title??p.date+' 巡检日报';
+  if(!t){$('reportHint').textContent=p.date+' · '+p.rows.length+' 个目标';$('reportTable').replaceChildren(rows(['资产','分组','采样次数','缺口次数','结果'],p.rows.map(r=>[r.name,r.group,r.checks,r.unavailable,status[r.status]??'未知'])));return;}
+  $('reportHint').textContent=t.period+' · '+t.scope;
+  const count=t.counts,c=t.coverage;
+  const grid=node('div',null,'report-stat-grid');
+  for(const [label,value,cls] of [['范围资产',count.total,''],['严重',count.critical,'bad'],['预警',count.warning,'warn'],['正常',count.ok,'good'],['采集缺口资产',c.assetsWithGaps,'warn'],['未知/未巡检',count.unknown+count.untested,'']]){
+   const card=node('div',null,'report-stat');card.append(node('span',label),node('strong',value==null?'—':value,cls));grid.append(card);
+  }
+  const quality=node('p','采样 '+(c.samples??'—')+' 次 · 不完整 '+(c.incompleteSamples??'—')+' 次；完整性与严重程度独立展示。','muted');
+  $('reportSummary').replaceChildren(grid,quality);
+  const risk=$('reportRisk'),h=node('h3',t.riskTitle||'重点风险与缺口');risk.replaceChildren(h);
+  if(t.risks.length){risk.append(rows(['资产','状态','采集覆盖','观测','建议检查'],t.risks.map(r=>[r.name+' / '+r.id,node('span',r.statusLabel,'badge '+(r.status==='critical'?'bad':r.status==='warning'?'warn':'')),r.coverageLabel,r.observation,r.nextStep])));}else risk.append(node('p','本归档范围未记录优先风险，请结合采样完整性判断。','muted'));
+  $('reportTable').replaceChildren(rows(['资产','归属','状态','采集质量','观测','指标峰值'],t.rows.map(r=>[r.name+' / '+r.id,r.group+' / '+r.owner,r.statusLabel,r.coverageLabel,r.observation,r.metrics])));
+  const actions=node('ul');for(const x of t.nextSteps)actions.append(node('li',x));$('reportActions').replaceChildren(node('h3','下一步检查'),actions);
+ }catch{$('reportHint').textContent='该日报暂不可用。';['reportSummary','reportRisk','reportTable','reportActions'].forEach(id=>$(id).replaceChildren());}
 }
 async function audit(){
  try{
@@ -92,6 +104,7 @@ $('runNow').addEventListener('click',async()=>{
  catch(e){msg($('taskResult'),e.message,true);}
 });
 $('reportDate').addEventListener('change',loadReport);$('reportReload').addEventListener('click',loadReports);
-$('reportPrint').addEventListener('click',()=>{document.body.classList.add('print-report');window.print();});
-window.addEventListener('afterprint',()=>document.body.classList.remove('print-report'));
+let reportDetailsOpen=true;
+$('reportPrint').addEventListener('click',()=>{reportDetailsOpen=$('reportDetails').open;$('reportDetails').open=true;document.body.classList.add('print-report');window.print();});
+window.addEventListener('afterprint',()=>{document.body.classList.remove('print-report');$('reportDetails').open=reportDetailsOpen;});
 $('auditReload').addEventListener('click',audit);audit();
