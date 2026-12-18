@@ -1,13 +1,21 @@
-# 巡航 · Server Inspection 0.6.1
+# 巡航 · Server Inspection 0.6.2
 
 面向约 20 台 Linux 内网服务器的原生 Windows 巡检客户端，支持批量录入、连接验证、手动与定时巡检、告警确认和日报。免费自托管，无模拟资产、无试用帐号、无需 Prometheus、Docker 或外部数据库。
 
 ## 安装、升级和卸载
 
-- 在 Windows x64（Windows 10 1809 / Server 2019 或以上）双击 `dist/ServerInspection-Setup-x64.exe`。新版安装器使用 [NSIS 的 Unicode 安装／卸载机制](https://nsis.sourceforge.io/Features)。离线内置已校验的 Node.js 24.24.0 运行时，不安装系统级服务、不更改 PATH、不需要管理员权限。
+- 在 Windows x64（Windows 10 1809 / Server 2019 或以上）从 [GitHub Releases](https://github.com/L-alika/SafeAPP/releases/latest) 下载 `ServerInspection-Setup-x64.exe`，直接双击安装；用户不需要克隆源码或运行脚本。新版安装器使用 [NSIS 的 Unicode 安装／卸载机制](https://nsis.sourceforge.io/Features)。离线内置已校验的 Node.js 24.24.0 运行时，不安装系统级服务、不更改 PATH、不需要管理员权限。
 - **从旧版升级：**先退出巡航，再直接运行新版安装包。安装器沿用 Windows 登记的目录，接管卸载入口，不要求旧卸载器先成功。已有资产、配置和数据库不迁移、不覆盖。若企业系统拦截未签名安装包，请交 IT 审核和签名，不要绕过。
-- 卸载请从「Windows 设置 → 应用 → 已安装的应用 → 巡航服务器巡检」。正式路径使用安装根目录的 `Uninstall.exe`。应用打开或程序文件被占用时，卸载会停止并提示重试，不会删除工作区。只清理已登记的程序版本与快捷方式；无法核实的旧二进制文件不会被强制删除。**workspace 内的资产、配置、历史和日志保留。**
+- 卸载请从「Windows 设置 → 应用 → 已安装的应用 → 巡航服务器巡检」，或安装时创建的开始菜单「卸载巡航」快捷方式进入。两者指向安装根目录的 `Uninstall.exe`。应用打开、程序文件或选定的数据被占用时停止并提示重试。默认保留 `workspace` 内的资产、配置、凭据、巡检历史及分析任务；交互式卸载中可勾选清除程序管理的用户数据，并再次明确确认不可恢复。静默卸载始终保留数据。只有已验证的安装目录、已登记程序版本、产品拥有的快捷方式及已知程序数据才允许清理，未知文件、链接或无法确认的路径不会被强制删除。
 - 若用免安装版 `dist/ServerInspection.exe`，双击即可打开同一个原生界面。免安装版不会登记到「已安装的应用」；它不是安装失败，也没有系统卸载入口。与安装版在同一默认目录使用时共享工作区。
+
+## 发布新版本（开发者）
+
+正式发布由 tag 推送自动触发，使用 Windows runner 构建并测试原生安装包，完成 Linux 核心/采集器测试、Windows 安装/升级/卸载及 SHA-256 校验通过后，才向 GitHub Release 上传安装包与独立校验文件。tag 必须严格匹配 package.json 中的版本号（例如 v0.6.2），不覆盖已有版本。用户只需下载 Release 的安装程序，Git 仓库仍仅保留源码、测试和必要文档。
+
+- 用户下载：[最新版 Windows x64 安装包](https://github.com/L-alika/SafeAPP/releases/latest/download/ServerInspection-Setup-x64.exe)。
+- 可下载同一 Release 的 `SHA256SUMS.txt` 文件，在核验设备上用系统 SHA-256 工具核对安装包；哈希核对不等同代码签名。程序尚无企业代码签名，企业拦截时请由 IT 审核签名。
+- 开发者确认工作区干净、主分支已测试、package.json 和安装程序版本一致后，创建与版本匹配的 annotated tag 并正常推送。不要重新使用、移动或强推已发布 tag。
 
 ## 首次打开
 

@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 [assembly:AssemblyTitle("巡航服务器巡检")]
 [assembly:AssemblyProduct("巡航服务器巡检")]
-[assembly:AssemblyVersion("0.6.1.0")]
+[assembly:AssemblyVersion("0.6.2.0")]
 
 static class DesktopEntry {
  [STAThread]public static int Main(string[] arguments){

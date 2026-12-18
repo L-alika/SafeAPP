@@ -24,7 +24,11 @@ static class SetupIntegration {
  }
  public static void SafeChain(string path){
   var next=new DirectoryInfo(path);
-  while(next!=null){if(next.Exists&&(next.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("目录不能经过符号链接或重解析点。");next=next.Parent;}
+  while(next!=null){
+   try{var attr=File.GetAttributes(next.FullName);if((attr&FileAttributes.ReparsePoint)!=0||(attr&FileAttributes.Directory)==0)throw new IOException("目录不能经过符号链接、文件或重解析点。");}
+   catch(FileNotFoundException){}catch(DirectoryNotFoundException){}
+   next=next.Parent;
+  }
  }
  static bool Allowed(string rel){
   if(new[]{"ServerInspection.exe","Uninstall.exe","node.exe","README.md","NODE-LICENSE.txt","config.example.json","fleet-template.csv","notifications.example.json"}.Contains(rel,StringComparer.Ordinal))return true;
@@ -51,25 +55,37 @@ static class SetupIntegration {
   foreach(var f in found)PayloadPath(app,f);
   using(var stream=new FileStream(Path.Combine(app,Manifest),FileMode.CreateNew,FileAccess.Write))using(var w=new StreamWriter(stream)){foreach(var file in found.OrderBy(x=>x,StringComparer.Ordinal))w.WriteLine(file);}
  }
- public static void RemoveVersions(string root,string[] versions){
-  SafeChain(root);
-  var list=new Dictionary<string,string[]>();
+ public static Dictionary<string,string[]> PlanVersions(string root,string[] versions){
+  SafeChain(root);var list=new Dictionary<string,string[]>();
   foreach(var v in versions){
    string app=VersionDir(root,v);if(!Directory.Exists(app))continue;
    SafeChain(app);string m=Path.Combine(app,Manifest);
-   if(!File.Exists(m))throw new IOException("缺少安装清单，已停止卸载，未删除其他文件。");
+   if(!File.Exists(m))throw new IOException("缺少安装清单，已保留未知文件。");
    if(new FileInfo(m).Length>65536||(File.GetAttributes(m)&FileAttributes.ReparsePoint)!=0)throw new IOException("安装清单无效。");
    var files=File.ReadAllLines(m).Select(rel=>PayloadPath(app,rel)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
    if(files.Length<5||files.Length>200)throw new IOException("安装清单无效。");
    list.Add(app,files);
   }
-  foreach(var app in list.Keys)foreach(var f in list[app])if(File.Exists(f))using(File.Open(f,FileMode.Open,FileAccess.Read,FileShare.None)){}
+  return list;
+ }
+ public static void CheckVersions(Dictionary<string,string[]> list){
   foreach(var app in list.Keys){
-   foreach(var f in list[app])if(File.Exists(f))File.Delete(f);
+   SafeChain(app);
+   foreach(var f in list[app].Concat(new[]{Path.Combine(app,Manifest)})){
+    SafeChain(Path.GetDirectoryName(f));
+    if(File.Exists(f)){if((File.GetAttributes(f)&FileAttributes.ReparsePoint)!=0)throw new IOException("安装文件不能为链接。");using(File.Open(f,FileMode.Open,FileAccess.Read,FileShare.None)){}}
+   }
+  }
+ }
+ public static void DeleteVersions(Dictionary<string,string[]> list){
+  CheckVersions(list);
+  foreach(var app in list.Keys){
+   foreach(var f in list[app])if(File.Exists(f)){SafeChain(Path.GetDirectoryName(f));if((File.GetAttributes(f)&FileAttributes.ReparsePoint)!=0)throw new IOException("安装文件不能为链接。");File.Delete(f);}
    File.Delete(Path.Combine(app,Manifest));
    foreach(var relative in new[]{"src","web","linux-agent"})DeleteEmpty(Path.Combine(app,relative));
    DeleteEmpty(app);
   }
  }
+ public static void RemoveVersions(string root,string[] versions){DeleteVersions(PlanVersions(root,versions));}
  static void DeleteEmpty(string path){if(Directory.Exists(path)&&!Directory.EnumerateFileSystemEntries(path).Any())Directory.Delete(path);}
 }

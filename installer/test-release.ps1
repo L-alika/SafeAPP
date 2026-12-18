@@ -15,34 +15,45 @@ function Install-QA {
  Check ($p.ExitCode -eq 0) ('Installer failed: '+$p.ExitCode)
  Check (Test-Path -LiteralPath $key) 'Windows Apps registration was not created'
  $data=Get-ItemProperty -LiteralPath $key
- Check ($data.DisplayVersion -eq '0.6.1') 'Wrong registered version'
+ Check ($data.DisplayVersion -eq '0.6.2') 'Wrong registered version'
  Check ($data.InstallLocation -eq $install) 'Wrong registered destination'
  Check ($data.UninstallString -eq ('"'+(Join-Path $install 'Uninstall.exe')+'"')) 'Apps uninstall command points elsewhere'
- Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.1\ServerInspection.exe')) 'Native app missing'
- Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.1\.inspection-files')) 'Install receipt missing'
+ Check ($data.QuietUninstallString -eq ($data.UninstallString+' /S')) 'Quiet uninstall command changed'
+ Check ($data.Publisher -and $data.DisplayName -and $data.InstallDate -match '^\d{8}$' -and $data.URLInfoAbout -and $data.HelpLink -and $data.NoModify -eq 1 -and $data.NoRepair -eq 1) 'Windows Apps metadata incomplete'
+ $unLink=Join-Path $install 'Test-Shortcuts\Start\卸载巡航.lnk'
+ Check (Test-Path -LiteralPath $unLink) 'Start menu uninstall shortcut missing'
+ Check ($data.UninstallShortcut -eq $unLink) 'Incorrect uninstall shortcut registration'
+ $linkCopy=Join-Path $lab 'uninstall-link-check.lnk';Copy-Item -LiteralPath $unLink -Destination $linkCopy -Force
+ $checker=New-Object -ComObject WScript.Shell
+ Check ($checker.CreateShortcut($linkCopy).TargetPath -eq (Join-Path $install 'Uninstall.exe')) 'Uninstall shortcut target is not registered Uninstall.exe'
+ Remove-Item -LiteralPath $linkCopy -Force
+ Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.2\ServerInspection.exe')) 'Native app missing'
+ Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.2\.inspection-files')) 'Install receipt missing'
  Check (Test-Path -LiteralPath (Join-Path $install 'Test-Shortcuts\Start\巡航服务器巡检.lnk')) 'Start Menu shortcut missing'
 }
-function Uninstall-QA([bool]$mustRemove){
+function Uninstall-QA([bool]$mustRemove,[bool]$clearData=$false,[bool]$keepUninstallLink=$false){
  $data=Get-ItemProperty -LiteralPath $key
  $stub=$data.UninstallString.Trim('"')
  Check ($stub -eq (Join-Path $install 'Uninstall.exe')) 'Unexpected uninstall program; refusing to run'
- $p=Start-Process -FilePath $stub -ArgumentList '/S' -WindowStyle Hidden -PassThru
+ $args=if($clearData){'/S /QA-DELETE-WORKSPACE'}else{'/S'}
+ $p=Start-Process -FilePath $stub -ArgumentList $args -WindowStyle Hidden -PassThru
  if(!$p.WaitForExit(35000)){$p.Kill();throw 'Uninstaller stub timed out'}
  if($mustRemove){
   for($i=0;$i -lt 120 -and (Test-Path -LiteralPath $key);$i++){Start-Sleep -Milliseconds 175}
   Check (!(Test-Path -LiteralPath $key)) 'Windows Apps registration was not removed by its registered uninstaller'
-  Check (!(Test-Path -LiteralPath (Join-Path $install 'app-0.6.1\ServerInspection.exe'))) 'App files still installed'
+  Check (!(Test-Path -LiteralPath (Join-Path $install 'app-0.6.2\ServerInspection.exe'))) 'App files still installed'
   Check (!(Test-Path -LiteralPath (Join-Path $install 'Test-Shortcuts\Start\巡航服务器巡检.lnk'))) 'Shortcut still exists'
+  Check ((Test-Path -LiteralPath (Join-Path $install 'Test-Shortcuts\Start\卸载巡航.lnk')) -eq $keepUninstallLink) 'Uninstall shortcut ownership handling failed'
  }else {
   Start-Sleep -Seconds 4
   Check (Test-Path -LiteralPath $key) 'Uninstaller removed registration while files were in use'
-  Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.1\ServerInspection.exe')) 'Uninstaller partially removed app while runtime was locked'
+  Check (Test-Path -LiteralPath (Join-Path $install 'app-0.6.2\ServerInspection.exe')) 'Uninstaller partially removed app while runtime was locked'
  }
 }
 try {
  & (Join-Path $PSScriptRoot 'build-release.ps1') -SkipPortable -QA -QaRegistry $rk -QaOutput $package
  Install-QA
- $native=Join-Path $install 'app-0.6.1\ServerInspection.exe';$nativeLab=Join-Path $lab ('native-test-installed-'+$id)
+ $native=Join-Path $install 'app-0.6.2\ServerInspection.exe';$nativeLab=Join-Path $lab ('native-test-installed-'+$id)
  $p=Start-Process -FilePath $native -ArgumentList @('--native-smoke',$nativeLab) -WindowStyle Hidden -PassThru
  if(!$p.WaitForExit(65000)){$p.Kill();throw 'Installed native workspace test timed out'}
  $console=Join-Path $nativeLab 'native-smoke.txt';if(Test-Path -LiteralPath $console){Get-Content -LiteralPath $console}
@@ -55,7 +66,7 @@ try {
  Set-Content -LiteralPath $file -Value '{"targets":[]}' -Encoding ascii
  $sha=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
  $before=(Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash
- $lock=[IO.File]::Open((Join-Path $install 'app-0.6.1\node.exe'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+ $lock=[IO.File]::Open((Join-Path $install 'app-0.6.2\node.exe'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
  try{Uninstall-QA $false}finally{$lock.Dispose()}
  Uninstall-QA $true
  Check (($sha -eq (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) -and ($before -eq (Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash)) 'Uninstall altered preserved data'
@@ -120,6 +131,23 @@ try {
  Check (!(Test-Path -LiteralPath $legacy) -and !(Test-Path -LiteralPath $legacy5) -and !(Test-Path -LiteralPath $legacy6)) 'Old owned versions remained'
  Check (($sha -eq (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) -and ($before -eq (Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash)) '0.6 upgrade changed workspace'
  Write-Output 'PASS: 0.6 upgrade preserves workspace and all owned prior versions cleaned safely'
+ $legacy61=Join-Path $install 'app-0.6.1'
+ foreach($dir in @($legacy,$legacy5,$legacy6,$legacy61)){
+  New-Item -ItemType Directory -Path $dir | Out-Null
+  foreach($n in $files){Set-Content -LiteralPath (Join-Path $dir $n) -Value 'isolated previous fixture' -Encoding ascii}
+  Set-Content -LiteralPath (Join-Path $dir '.inspection-files') -Value $files -Encoding ascii
+ }
+ New-Item -Path $key -Force | Out-Null
+ New-ItemProperty -LiteralPath $key -Name 'DisplayVersion' -Value '0.6.1' -Force | Out-Null
+ New-ItemProperty -LiteralPath $key -Name 'InstallLocation' -Value $install -Force | Out-Null
+ New-ItemProperty -LiteralPath $key -Name 'PreviousLegacy' -Value '0.4.0;0.5.0;0.6.0' -Force | Out-Null
+ New-ItemProperty -LiteralPath $key -Name 'SystemComponent' -Value 1 -PropertyType DWord -Force | Out-Null
+ Install-QA
+ Check ((Get-ItemProperty -LiteralPath $key).PreviousLegacy -eq '0.4.0;0.5.0;0.6.0;0.6.1') 'Four legacy versions not recorded'
+ Uninstall-QA $true
+ Check (!(Test-Path -LiteralPath $legacy) -and !(Test-Path -LiteralPath $legacy5) -and !(Test-Path -LiteralPath $legacy6) -and !(Test-Path -LiteralPath $legacy61)) 'Old owned versions remained'
+ Check (($sha -eq (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) -and ($before -eq (Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash)) '0.6.1 upgrade changed workspace'
+ Write-Output 'PASS: 0.6.1 upgrade records and cleans all owned previous versions'
  New-Item -ItemType Directory -Path $legacy | Out-Null
  $unrecognized=Join-Path $legacy 'unknown-preserve.txt'
  Set-Content -LiteralPath $unrecognized -Value 'unowned data' -Encoding ascii
@@ -137,6 +165,36 @@ try {
  Check (Test-Path -LiteralPath $desk) 'Uninstaller removed an unrelated desktop shortcut'
  Check (Test-Path -LiteralPath $unrecognized) 'Uninstaller removed unrecognized old files'
  Write-Output 'PASS: damaged legacy receipt does not block new uninstall or delete unrecognized files'
+ # Deliberate data deletion is exercised only through isolated QA installer / registry.
+ Install-QA
+ $outside=Join-Path $lab 'outside-workspace';New-Item -ItemType Directory -Path $outside | Out-Null
+ $outsideFile=Join-Path $outside 'do-not-delete.txt';Set-Content -LiteralPath $outsideFile -Value 'external sentinel' -Encoding ascii
+ $manual=Join-Path $work 'manual-report.txt';Set-Content -LiteralPath $manual -Value 'manual report sentinel' -Encoding ascii
+ $other=Join-Path $work 'other-files';New-Item -ItemType Directory -Path $other | Out-Null
+ $otherFile=Join-Path $other 'keep.txt';Set-Content -LiteralPath $otherFile -Value 'unknown directory sentinel' -Encoding ascii
+ $db=Join-Path $work 'data';foreach($n in 'analysis.sqlite','inspection.sqlite-wal','inspection.sqlite-shm','inspection.sqlite-journal','inventory.json','notification-settings.json','model-settings.enc','analysis-policy.json'){Set-Content -LiteralPath (Join-Path $db $n) -Value 'isolated data fixture' -Encoding ascii}
+ $lock=[IO.File]::Open($history,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+ try{Uninstall-QA $false $true;Check (Test-Path -LiteralPath $file) 'Locked database caused partial deletion'}finally{$lock.Dispose()}
+ $hard=Join-Path $db 'analysis.sqlite-journal'
+ if(Test-Path -LiteralPath $hard){Remove-Item -LiteralPath $hard -Force}
+ New-Item -ItemType HardLink -Path $hard -Target $outsideFile | Out-Null
+ try{Uninstall-QA $false $true;Check ((Test-Path -LiteralPath $file) -and (Test-Path -LiteralPath $hard) -and (Test-Path -LiteralPath $outsideFile)) 'Hard link detection failed'}finally{Remove-Item -LiteralPath $hard -Force}
+ $junction=Join-Path $work 'linked-folder'
+ New-Item -ItemType Junction -Path $junction -Target $outside | Out-Null
+ try{Uninstall-QA $false $true;Check ((Test-Path -LiteralPath $file) -and (Test-Path -LiteralPath $outsideFile)) 'Junction detection failed'}finally{[IO.Directory]::Delete($junction,$false)}
+ $readOnly=Join-Path $db 'inventory.json'
+ [IO.File]::SetAttributes($readOnly,[IO.FileAttributes]::ReadOnly)
+ try{Uninstall-QA $false $true;Check (Test-Path -LiteralPath $file) 'Readonly data caused partial deletion'}finally{[IO.File]::SetAttributes($readOnly,[IO.FileAttributes]::Normal)}
+ $unrelatedUninstall=Join-Path $install 'Test-Shortcuts\Start\卸载巡航.lnk'
+ $link=$wsh.CreateShortcut($fixture);$link.TargetPath=$different;$link.Save()
+ Copy-Item -LiteralPath $fixture -Destination $unrelatedUninstall -Force
+ Uninstall-QA $true $true $true
+ Copy-Item -LiteralPath $unrelatedUninstall -Destination $fixture -Force
+ Check ($wsh.CreateShortcut($fixture).TargetPath -eq $different) 'User-replaced uninstall shortcut was removed or changed'
+ foreach($n in 'config.local.json','config.example.json'){Check (!(Test-Path -LiteralPath (Join-Path $work $n))) ('Known workspace configuration survived: '+$n)}
+ foreach($n in 'inspection.sqlite','analysis.sqlite','inspection.sqlite-wal','inspection.sqlite-shm','inspection.sqlite-journal','inventory.json','notification-settings.json','model-settings.enc','analysis-policy.json'){Check (!(Test-Path -LiteralPath (Join-Path $db $n))) ('Known data file survived: '+$n)}
+ Check ((Test-Path -LiteralPath $manual) -and (Test-Path -LiteralPath $otherFile) -and (Test-Path -LiteralPath $outsideFile)) 'Unrecognized or external file was removed'
+ Write-Output 'PASS: explicit QA data cleanup, locked/read-only/hard-link/junction preflight denial, owned data deleted and unknown/manual/external files preserved'
 
 } finally {
  if(Test-Path -LiteralPath $key){Remove-Item -LiteralPath $key -Recurse -Force}

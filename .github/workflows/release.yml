@@ -1,0 +1,299 @@
+name: Release SafeAPP installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safeapp-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted && !github.event.forced
+    name: Build and verify Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 25
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      installer_sha: ${{ steps.stage.outputs.installer_sha }}
+      sums_sha: ${{ steps.stage.outputs.sums_sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate exact version and tagged source
+        id: source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Release tag must be vX.Y.Z' }
+          $version = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -cne ('v' + $version)) { throw 'Release tag does not match package.json version' }
+          $commit = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -or $commit -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot identify source commit' }
+          $tagCommit = (git rev-parse --verify "$env:GITHUB_REF^{commit}").Trim()
+          if ($LASTEXITCODE -or $tagCommit -cne $commit) { throw 'Checked-out commit differs from tag' }
+          $eventCommit = (git rev-parse --verify "$env:GITHUB_SHA^{commit}").Trim()
+          if ($LASTEXITCODE -or $eventCommit -cne $commit) { throw 'Tag moved after workflow trigger' }
+          git merge-base --is-ancestor $commit refs/remotes/origin/main
+          if ($LASTEXITCODE) { throw 'Release tag commit is not in origin/main history' }
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Test and build the release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node --test 'test/*.test.mjs'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B linux-agent/test-agent.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./installer/fetch-tools.ps1
+          ./installer/build-release.ps1
+          ./installer/test-release.ps1
+          ./installer/test-production-release.ps1
+      - name: Verify and stage explicit release assets
+        id: stage
+        shell: pwsh
+        env:
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'ServerInspection-Setup-x64.exe'
+          $dist = (Resolve-Path -LiteralPath 'dist').Path
+          $manifest = @(Get-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt'))
+          if ($manifest.Count -ne 2) { throw 'Unexpected build checksum manifest' }
+          foreach ($filename in @('ServerInspection.exe', $name)) {
+            $path = Join-Path $dist $filename
+            $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            $expected = "$hash  $filename"
+            if (@($manifest | Where-Object { $_ -ceq $expected }).Count -ne 1) { throw "Build SHA-256 mismatch for $filename" }
+          }
+          $source = Join-Path $dist $name
+          $info = (Get-Item -LiteralPath $source).VersionInfo
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $actual = "$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart)"
+          if ($actual -cne $version -or $info.ProductPrivatePart -ne 0) { throw 'Installer resource version does not match release tag' }
+          if (@(git status --porcelain --untracked-files=no).Count -ne 0 -or $LASTEXITCODE) { throw 'Tracked source changed during build' }
+          $out = Join-Path $env:RUNNER_TEMP 'safeapp-release'
+          if (Test-Path -LiteralPath $out) { throw 'Release staging directory already exists' }
+          New-Item -ItemType Directory -Path $out | Out-Null
+          Copy-Item -LiteralPath $source -Destination (Join-Path $out $name)
+          $installer = Join-Path $out $name
+          $sha = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (@($manifest | Where-Object { $_ -ceq "$sha  $name" }).Count -ne 1) { throw 'Staged installer differs from build' }
+          $sumFile = Join-Path $out 'SHA256SUMS.txt'
+          [IO.File]::WriteAllText($sumFile, ("$sha  $name" + [char]10), [Text.Encoding]::ASCII)
+          $sumsha = (Get-FileHash -LiteralPath $sumFile -Algorithm SHA256).Hash.ToLowerInvariant()
+          $meta = [ordered]@{
+            tag = $env:GITHUB_REF_NAME
+            commit = $env:SOURCE_COMMIT
+            repository = $env:GITHUB_REPOSITORY
+            run_id = $env:GITHUB_RUN_ID
+            run_attempt = $env:GITHUB_RUN_ATTEMPT
+            installer = $name
+            installer_sha = $sha
+            sums_sha = $sumsha
+          }
+          $meta | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'release-metadata.json') -Encoding utf8
+          "installer_sha=$sha" >> $env:GITHUB_OUTPUT
+          "sums_sha=$sumsha" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: safeapp-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/safeapp-release/ServerInspection-Setup-x64.exe
+            ${{ runner.temp }}/safeapp-release/SHA256SUMS.txt
+            ${{ runner.temp }}/safeapp-release/release-metadata.json
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  linux:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted && !github.event.forced
+    name: Verify Linux core and agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: node --test 'test/*.test.mjs'
+      - run: python -B linux-agent/test-agent.py
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted && !github.event.forced
+    name: Publish verified installer assets
+    needs: [build, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: safeapp-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release
+      - name: Verify staged provenance and checksums
+        shell: bash
+        env:
+          SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
+          INSTALLER_SHA: ${{ needs.build.outputs.installer_sha }}
+          SUMS_SHA: ${{ needs.build.outputs.sums_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$INSTALLER_SHA" =~ ^[0-9a-f]{64}$ && "$SUMS_SHA" =~ ^[0-9a-f]{64}$ ]]
+          cd release
+          [[ "$(find . -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)" == $'SHA256SUMS.txt\nServerInspection-Setup-x64.exe\nrelease-metadata.json' ]]
+          for file in SHA256SUMS.txt ServerInspection-Setup-x64.exe release-metadata.json; do
+            [[ -f "$file" && ! -L "$file" ]]
+          done
+          jq -e --arg tag "$GITHUB_REF_NAME" --arg commit "$SOURCE_COMMIT" --arg repo "$GITHUB_REPOSITORY" \
+            --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg sha "$INSTALLER_SHA" --arg sumsha "$SUMS_SHA" \
+            '.tag==$tag and .commit==$commit and .repository==$repo and .run_id==$run and .run_attempt==$attempt and .installer=="ServerInspection-Setup-x64.exe" and .installer_sha==$sha and .sums_sha==$sumsha' release-metadata.json
+          printf '%s  %s\n%s  %s\n' "$INSTALLER_SHA" ServerInspection-Setup-x64.exe "$SUMS_SHA" SHA256SUMS.txt | sha256sum --strict --check
+          [[ "$(tr -d '\r' < SHA256SUMS.txt)" == "$INSTALLER_SHA  ServerInspection-Setup-x64.exe" ]]
+          tr -d '\r' < SHA256SUMS.txt | sha256sum --strict --check
+      - name: Create verified draft, then publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
+          INSTALLER_SHA: ${{ needs.build.outputs.installer_sha }}
+          SUMS_SHA: ${{ needs.build.outputs.sums_sha }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          repo="$GITHUB_REPOSITORY"
+
+          verify_tag() {
+            local object kind sha depth
+            object="$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object')"
+            for ((depth=0; depth<8; depth++)); do
+              kind="$(jq -er '.type' <<<"$object")"
+              sha="$(jq -er '.sha' <<<"$object")"
+              [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+              if [[ "$kind" == commit ]]; then
+                [[ "$sha" == "$SOURCE_COMMIT" ]] || { echo 'Tag moved since build' >&2; return 1; }
+                return 0
+              fi
+              [[ "$kind" == tag ]] || return 1
+              object="$(gh api "repos/$repo/git/tags/$sha" --jq '.object')"
+            done
+            echo 'Annotated tag depth exceeded' >&2
+            return 1
+          }
+
+          find_release() {
+            gh api --paginate "repos/$repo/releases?per_page=100" | \
+              jq -s --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]'
+          }
+
+          verify_tag
+          existing="$(find_release)"
+          [[ "$(jq 'length' <<<"$existing")" == 0 ]] || { echo 'Release (including draft) already exists; refusing to alter it.' >&2; exit 1; }
+
+          # Create a draft first. A failed upload/validation leaves it unpublished.
+          # Never use --clobber, delete assets, retarget a tag, or overwrite a release.
+          gh release create "$tag" release/ServerInspection-Setup-x64.exe release/SHA256SUMS.txt \
+            --repo "$repo" --verify-tag --draft --title "SafeAPP $tag" \
+            --notes "Windows x64 installer. SHA256SUMS.txt contains its checksum; installer is not code-signed. Built from $SOURCE_COMMIT."
+
+          draft="$(find_release)"
+          [[ "$(jq 'length' <<<"$draft")" == 1 ]]
+          release_id="$(jq -er --arg tag "$tag" '.[0] | select(.draft == true and .tag_name == $tag) | .id' <<<"$draft")"
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          verify_assets() {
+            local assets attempt
+            for ((attempt=1; attempt<=6; attempt++)); do
+              assets="$(gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" | jq -s '[.[][]]')"
+              # Missing digest or upload state can be temporarily eventual; an actual
+              # mismatch, unknown asset, or duplicate name is never retried.
+              jq -e --arg exe "sha256:$INSTALLER_SHA" --arg sums "sha256:$SUMS_SHA" \
+                'length<=2 and ([.[].name] | unique | length)==length and all(.[]; (.name=="ServerInspection-Setup-x64.exe" and ((.digest // "")=="" or .digest==$exe)) or (.name=="SHA256SUMS.txt" and ((.digest // "")=="" or .digest==$sums)))' <<<"$assets" >/dev/null ||
+                { echo 'Unexpected release asset or digest mismatch' >&2; return 1; }
+              if jq -e --arg exe "sha256:$INSTALLER_SHA" --arg sums "sha256:$SUMS_SHA" \
+                'length==2 and any(.[]; .name=="ServerInspection-Setup-x64.exe" and .state=="uploaded" and .digest==$exe) and any(.[]; .name=="SHA256SUMS.txt" and .state=="uploaded" and .digest==$sums)' <<<"$assets" >/dev/null; then
+                return 0
+              fi
+              if ((attempt<6)); then sleep 5; fi
+            done
+            echo 'Release asset digest/upload state not confirmed' >&2
+            return 1
+          }
+
+          verify_assets
+          verify_tag
+
+          published="$(gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=false)"
+          jq -e --arg tag "$tag" '.draft==false and .tag_name==$tag' <<<"$published"
+          verify_assets
+          public_view="$(gh api "repos/$repo/releases/tags/$tag")"
+          jq -e --arg tag "$tag" --arg rid "$release_id" \
+            --arg url "https://github.com/$repo/releases/tag/$tag" \
+            --arg installer "https://github.com/$repo/releases/download/$tag/ServerInspection-Setup-x64.exe" \
+            --arg checksum "https://github.com/$repo/releases/download/$tag/SHA256SUMS.txt" \
+            '.draft==false and .tag_name==$tag and (.id|tostring)==$rid and .html_url==$url and any(.assets[]; .name=="ServerInspection-Setup-x64.exe" and .browser_download_url==$installer) and any(.assets[]; .name=="SHA256SUMS.txt" and .browser_download_url==$checksum)' <<<"$public_view"
+          jq -r '.html_url, (.assets[] | .browser_download_url)' <<<"$public_view" >> "$GITHUB_STEP_SUMMARY"
+
+  verify_public_download:
+    name: Download and install published release
+    needs: [build, publish]
+    runs-on: windows-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+          persist-credentials: false
+      - name: Anonymous public download and exact installer lifecycle
+        shell: pwsh
+        env:
+          INSTALLER_SHA: ${{ needs.build.outputs.installer_sha }}
+          SUMS_SHA: ${{ needs.build.outputs.sums_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Invalid release tag' }
+          if ($env:INSTALLER_SHA -cnotmatch '^[0-9a-f]{64}$' -or $env:SUMS_SHA -cnotmatch '^[0-9a-f]{64}$') { throw 'Missing verified artifact hash' }
+          $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME"
+          $dir = Join-Path $PWD 'dist'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $installer = Join-Path $dir 'ServerInspection-Setup-x64.exe'
+          $checksum = Join-Path $dir 'SHA256SUMS.txt'
+          # No GitHub authorization header or session is supplied to these public downloads.
+          function Fetch-Public($url,$destination,$timeout) {
+            for ($attempt=1; $attempt -le 3; $attempt++) {
+              try { Invoke-WebRequest -Uri $url -OutFile $destination -TimeoutSec $timeout; return }
+              catch { if ($attempt -eq 3) { throw }; Start-Sleep -Seconds 5 }
+            }
+          }
+          Fetch-Public "$base/ServerInspection-Setup-x64.exe" $installer 120
+          Fetch-Public "$base/SHA256SUMS.txt" $checksum 60
+          if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:INSTALLER_SHA) { throw 'Public installer SHA-256 differs from verified build' }
+          if ((Get-FileHash -LiteralPath $checksum -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:SUMS_SHA) { throw 'Public checksum asset differs from verified build' }
+          if ((Get-Content -LiteralPath $checksum -Raw).Trim() -cne "$env:INSTALLER_SHA  ServerInspection-Setup-x64.exe") { throw 'Public checksum content invalid' }
+          (Get-AuthenticodeSignature -LiteralPath $installer).Status | Write-Output
+          ./installer/test-production-release.ps1
+          "Public release download verified: $base/ServerInspection-Setup-x64.exe" >> $env:GITHUB_STEP_SUMMARY

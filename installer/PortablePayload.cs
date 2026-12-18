@@ -5,7 +5,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
 static class SetupProgram {
- internal const string Release="0.6.1";
+ internal const string Release="0.6.2";
  const string NodeHash="48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e";
  const long NodeLength=91081032;
  static Assembly Ass { get {return Assembly.GetExecutingAssembly();} }

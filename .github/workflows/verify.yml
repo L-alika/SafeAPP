@@ -1,6 +1,8 @@
 name: Verify SafeAPP
 on:
   push:
+    branches:
+      - '**'
   pull_request:
 permissions:
   contents: read
